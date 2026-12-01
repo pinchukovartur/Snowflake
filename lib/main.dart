@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ads.dart';
@@ -20,6 +22,17 @@ import 'theme/tokens.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The fonts' faces are in the game (assets/google_fonts): never fetched,
+  // so the very first launch, offline or not, shows them, and a face not
+  // used before doesn't come in late. One missing there is an error in a
+  // debug build, not a quiet download.
+  GoogleFonts.config.allowRuntimeFetching = false;
+  // Their licences (SIL OFL), in the app's licences.
+  LicenseRegistry.addLicense(() async* {
+    for (final font in const ['Rubik', 'Nunito']) {
+      yield LicenseEntryWithLineBreaks([font], await rootBundle.loadString('assets/google_fonts/OFL-$font.txt'));
+    }
+  });
   final prefs = await SharedPreferences.getInstance();
   await loadLocalization(prefs.getString(GameState.kLanguage));
   await loadSvgFlakes();

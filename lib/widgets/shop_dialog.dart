@@ -19,6 +19,7 @@ import 'glint.dart';
 import 'lock_icon.dart';
 import 'sparks.dart';
 
+
 /// The home screen's way into the shop: a gold bag on berry, the calendar's
 /// size, with a star on it while some set is still to be had.
 class ShopButton extends StatelessWidget {
@@ -461,6 +462,16 @@ class _OfferCard extends StatelessWidget {
   /// stencils stops.
   static const _wellInset = 4.0;
 
+  /// The room between a set's tiles; and what it used to be: their height is
+  /// still what it was then, so their pictures keep their size.
+  static const _tileGap = 4.0, _tileHeightGap = 6.0;
+
+  /// The room at either side of a tile's name, inside the tile.
+  static const _nameInset = 0.0;
+
+  /// How much bigger a tile's picture is than it was.
+  static const _pictureGrow = 1.1;
+
   /// The sets' borders, by set: a candy cane round the winter treats, a
   /// string of lights round the holiday.
   static const _borders = <String, CustomPainter>{'pack_snow_day': _CaneBorder(radius: R.m), 'pack_holiday': _GarlandBorder(radius: R.m)};
@@ -503,8 +514,12 @@ class _OfferCard extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Set as the Christmas event's title is, Help Santa's red.
-          EventTitle(tr('offer_$id'), loud: true, size: 24, maxLines: 1, fade: _titleFades[id] ?? _titleFade),
+          // Set as the Christmas event's title is, Help Santa's red: on one
+          // line, made smaller to fit rather than cut short or wrapped.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: EventTitle(tr('offer_$id'), loud: true, size: 24, maxLines: 1, fade: _titleFades[id] ?? _titleFade),
+          ),
           const SizedBox(height: 10),
           // The set's papers and stencils together on a ground a little
           // darker than the card; the ones on the demo flake tinted.
@@ -520,22 +535,30 @@ class _OfferCard extends StatelessWidget {
               color: _wells[id] ?? Color.lerp(ground, C.night800, _wellShade),
               borderRadius: BorderRadius.circular(R.s + 4),
             ),
-            child: Row(
-              children: [
-                for (final (i, r) in offer.items.indexed) ...[
-                  if (i > 0) const SizedBox(width: 6),
-                  Expanded(
-                    child: AspectRatio(
-                      aspectRatio: .78,
+            // The tiles as wide as the row lets them be [_tileGap] apart, for
+            // their names; as tall as when they were [_tileHeightGap] apart,
+            // and taller by what makes their pictures [_pictureGrow] bigger.
+            child: LayoutBuilder(builder: (_, row) {
+              final n = offer.items.length;
+              final width = (row.maxWidth - (n - 1) * _tileGap) / n;
+              final was = (row.maxWidth - (n - 1) * _tileHeightGap) / n / .78;
+              final height = was + RewardTile.pictureSide(was) * (_pictureGrow - 1);
+              return Row(
+                children: [
+                  for (final (i, r) in offer.items.indexed) ...[
+                    if (i > 0) const SizedBox(width: _tileGap),
+                    SizedBox(
+                      width: width,
+                      height: height,
                       child: GestureDetector(
                         onTap: () => onTry(r),
-                        child: RewardTile(reward: r, frame: null, colour: colour, background: tried.contains(r.id) ? _triedTint : Colors.transparent, ink: _dark(ground) && !tried.contains(r.id) ? Colors.white : C.night800),
+                        child: RewardTile(reward: r, frame: null, nameInset: _nameInset, colour: colour, background: tried.contains(r.id) ? _triedTint : Colors.transparent, ink: _dark(ground) && !tried.contains(r.id) ? Colors.white : C.night800),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
-            ),
+              );
+            }),
           ),
           // Before buying, how to buy it and, under that, what it is (a
           // one-time purchase); after, only room for the "owned" tag at the

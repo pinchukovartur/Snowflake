@@ -1402,7 +1402,9 @@ class _EventPanelState extends State<_EventPanel> {
                               // else wrapping between words as usual, made smaller if the
                               // longest word would not fit on a line (never broken inside a
                               // word), or if two lines would not fit in the room.
-                              final style = eventTitleStyle(e.loud), scaler = MediaQuery.textScalerOf(ctx);
+                              // Over the style around it, as [EventTitle] draws it, so
+                              // what it doesn't set (letter spacing) is measured too.
+                              final style = DefaultTextStyle.of(ctx).style.merge(eventTitleStyle(e.loud)), scaler = MediaQuery.textScalerOf(ctx);
                               final line = _lineFit(tr(e.title), style, c.maxWidth, titleRoom, scaler);
                               final size = line >= style.fontSize! ? line : math.min(_wordsFit(tr(e.title), style, c.maxWidth, scaler), _twoLinesFit(style, titleRoom, scaler));
                               return EventTitle(tr(e.title), loud: e.loud, size: size, ink: e.art?.ink ?? EventTitle.defaultInk, fade: e.art?.inkFade);
@@ -1741,7 +1743,33 @@ class _DuelWindowState extends State<_DuelWindow> with TickerProviderStateMixin 
   }
 
   /// The duel's name, big.
-  Widget _duelTitle() => EventTitle(tr(widget.art.title), loud: true, size: 40, maxLines: 1, ink: widget.art.ink, fade: widget.art.inkFade);
+  Widget _duelTitle() => EventTitle(tr(widget.art.title), loud: true, size: _duelTitleSize, maxLines: 1, ink: widget.art.ink, fade: widget.art.inkFade);
+
+  /// The duel's title under the bar: on one line, made smaller (to as little
+  /// as [_duelTitleShrink] of its size) if it must; longer than that, onto two
+  /// lines down from it, smaller only if a word would not fit on a line. One
+  /// full-size line's room: a second line runs on down over what is below,
+  /// the boss's flake staying where it is.
+  Widget _duelTitleFitted() => SizedBox(
+        height: MediaQuery.textScalerOf(context).scale(_duelTitleSize) * eventTitleStyle(true).height!,
+        child: OverflowBox(
+          alignment: Alignment.topCenter,
+          maxHeight: double.infinity,
+          child: LayoutBuilder(builder: (ctx, c) {
+            final text = tr(widget.art.title), scaler = MediaQuery.textScalerOf(ctx);
+            // Over the style around it, as [EventTitle] draws it.
+            final style = DefaultTextStyle.of(ctx).style.merge(eventTitleStyle(true).copyWith(fontSize: _duelTitleSize));
+            final one = math.min(_duelTitleSize, _lineFit(text, style, c.maxWidth, double.infinity, scaler));
+            final wraps = one < _duelTitleSize * _duelTitleShrink;
+            final size = wraps ? math.min(_duelTitleSize, _wordsFit(text, style, c.maxWidth, scaler)) : one;
+            return EventTitle(text, loud: true, size: size, maxLines: wraps ? 2 : 1, ink: widget.art.ink, fade: widget.art.inkFade);
+          }),
+        ),
+      );
+
+  /// The duel's title's size, and the least share of it it shrinks to on one
+  /// line before it wraps instead.
+  static const _duelTitleSize = 40.0, _duelTitleShrink = .75;
 
   /// How much of the boss's glow (and its stars) shows: all of it while
   /// cones are left, fading with the last of them, gone once they are; all
@@ -2125,7 +2153,7 @@ class _DuelWindowState extends State<_DuelWindow> with TickerProviderStateMixin 
             Padding(
               padding: const EdgeInsets.fromLTRB(screenPad, 2, screenPad, 0),
               child: Stack(alignment: Alignment.center, children: [
-                Visibility.maintain(visible: !_over, child: _duelTitle()),
+                Visibility.maintain(visible: !_over, child: _duelTitleFitted()),
                 if (_over) FittedBox(fit: BoxFit.scaleDown, child: Text(tr('event_completed'), maxLines: 1, style: display(34, color: widget.art.bg.computeLuminance() > .5 ? widget.art.ink : Colors.white, height: 1.1).copyWith(fontStyle: FontStyle.italic))),
               ]),
             ),

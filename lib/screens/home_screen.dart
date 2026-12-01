@@ -359,6 +359,43 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   bool get _titleUp => _showTitle && !_title.isCompleted;
 
+  /// The game's title at [size]: its face set a touch tight.
+  static TextStyle _titleStyle(double size) =>
+      display(size, weight: FontWeight.w900, height: 1, shadows: drop(5)).copyWith(letterSpacing: -size / 100);
+
+  /// The title's size, and the room kept clear of it at either side of the
+  /// window; the least share of its size it shrinks to on one line before it
+  /// wraps onto two instead.
+  static const _titleSize = 56.0, _titleMargin = 24.0, _titleShrink = .75;
+
+  /// The size and lines [text] takes as the title in [width], measured over
+  /// the style [around] it as it will be drawn: one line, at most
+  /// [_titleSize], made smaller to fit; smaller than [_titleShrink] of it,
+  /// two lines instead, smaller only if a word would not fit on a line.
+  static ({double size, int lines}) _fitTitle(String text, double width, TextStyle around, TextScaler scaler) {
+    double wide(String s, double size) {
+      final p = TextPainter(text: TextSpan(text: s, style: around.merge(_titleStyle(size))), textDirection: TextDirection.ltr, textScaler: scaler, maxLines: 1)..layout();
+      final w = p.width;
+      p.dispose();
+      return w;
+    }
+
+    // Fitted in a few steps: text scaled up by the system grows unevenly.
+    double fit(double Function(double) w) {
+      var size = _titleSize;
+      for (var i = 0; i < 6; i++) {
+        final x = w(size);
+        if (x <= width) break;
+        size *= width / x;
+      }
+      return size;
+    }
+
+    final one = fit((size) => wide(text, size));
+    if (one >= _titleSize * _titleShrink) return (size: one, lines: 1);
+    return (size: fit((size) => text.split(' ').map((word) => wide(word, size)).fold(0.0, math.max)), lines: 2);
+  }
+
   /// Skips the title, if up and not yet fading, on to fading away.
   void _skipTitle() {
     const fade = (_titleIn + _titleHold) / (_titleIn + _titleHold + _titleOut);
@@ -951,6 +988,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 builder: (_, c) {
                   _layOut(c);
                   final frame = _frame;
+                  final title = _fitTitle(tr('app_title'), frame.width - 2 * _titleMargin, DefaultTextStyle.of(context).style, MediaQuery.textScalerOf(context));
                   return Stack(children: [
                     Positioned(
                       left: 0,
@@ -975,15 +1013,27 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                                 child: Image.asset(_titleBg, fit: BoxFit.fill),
                               ),
                               Column(mainAxisSize: MainAxisSize.min, children: [
+                                // On one line, made smaller to fit if it must; longer
+                                // than that, on two, both centred.
                                 Text(
                                   tr('app_title'),
-                                  style: display(56, weight: FontWeight.w900, height: 1, shadows: drop(5)).copyWith(letterSpacing: -.56),
+                                  textAlign: TextAlign.center,
+                                  maxLines: title.lines,
+                                  style: _titleStyle(title.size),
                                 ),
                                 const SizedBox(height: 8),
-                                Text(
-                                  tr('home_subtitle'),
-                                  // The title's shadow colour, on the pale frost behind it in any season.
-                                  style: body(17, weight: FontWeight.w800, color: C.night900),
+                                // On one line too, made smaller if it must.
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(maxWidth: frame.width - 2 * _titleMargin),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      tr('home_subtitle'),
+                                      maxLines: 1,
+                                      // The title's shadow colour, on the pale frost behind it in any season.
+                                      style: body(17, weight: FontWeight.w800, color: C.night900),
+                                    ),
+                                  ),
                                 ),
                               ]),
                             ]),

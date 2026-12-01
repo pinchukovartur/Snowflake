@@ -74,6 +74,8 @@ flutter:
     - assets/flakes/
     - assets/materials/
     - assets/sounds/
+    # The fonts' faces, in the game, not fetched (see main()).
+    - assets/google_fonts/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

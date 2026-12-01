@@ -130,7 +130,7 @@ class PaperDialog extends StatelessWidget {
                                             const SizedBox(height: 8),
                                             // One line's room, a second spilling into the gap
                                             // below (see [ItemName.spill]).
-                                            ItemName(tr('pattern_$id'), size: 13, spill: true),
+                                            ItemName(tr('pattern_$id'), size: 13, spill: true, widen: 1.1),
                                           ],
                                         ),
                                       ),
