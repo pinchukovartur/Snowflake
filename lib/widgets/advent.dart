@@ -147,6 +147,9 @@ class _House extends StatelessWidget {
   /// event's.
   static const _titleFade = (Color(0xFFFFA49A), Color(0xFFD11011));
 
+  /// The title's size.
+  static const _titleSize = 34.0;
+
   /// The front's colour; the roof's snow, and its shade.
   static const _front = Color(0xFF26346A), _snow = Color(0xFFF5FAFF), _snowShade = Color(0xFFCFE3F5);
 
@@ -154,8 +157,17 @@ class _House extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(builder: (_, box) {
         final w = box.maxWidth;
         return Column(mainAxisSize: MainAxisSize.min, children: [
-          // As the shop's sets are titled.
-          EventTitle(tr('advent'), loud: true, size: 34, maxLines: 1, fade: _titleFade),
+          // As the shop's sets are titled. One line's room: a longer title
+          // wraps onto more lines growing up from it, the house kept where it
+          // is, rather than being cut short.
+          SizedBox(
+            height: MediaQuery.textScalerOf(context).scale(_titleSize) * eventTitleStyle(true).height!,
+            child: OverflowBox(
+              alignment: Alignment.bottomCenter,
+              maxHeight: double.infinity,
+              child: EventTitle(tr('advent'), loud: true, size: _titleSize, fade: _titleFade),
+            ),
+          ),
           const SizedBox(height: 10),
           // The roof, wider than the front, its eaves out either side, and
           // on the right eave, a cross to close it.
@@ -325,9 +337,9 @@ class _DoorState extends State<_Door> with SingleTickerProviderStateMixin {
       child: AspectRatio(
         aspectRatio: .78,
         child: open && !opening
-            ? RewardTile(reward: reward)
+            ? RewardTile(reward: reward, backScale: _backGrow)
             : Stack(clipBehavior: Clip.none, fit: StackFit.expand, children: [
-                if (open) RewardTile(reward: reward),
+                if (open) RewardTile(reward: reward, backScale: _backGrow),
                 // Cut out, the card coming away: flying off up and to the
                 // left ([_fly] of its size each way), turning a little that
                 // way and growing as it fades.
@@ -369,11 +381,16 @@ class _Shut extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      // The house's own blue.
-      decoration: BoxDecoration(color: _House._front, borderRadius: BorderRadius.circular(R.s)),
-      child: Stack(fit: StackFit.expand, children: [
-        CustomPaint(painter: _CutLine(cut: cut)),
+    return Stack(fit: StackFit.expand, clipBehavior: Clip.none, children: [
+        // The card itself, in the house's own blue, and its dashes: a touch
+        // bigger than the door's room (see [_backGrow]), what is on it not.
+        Transform.scale(
+          scale: _backGrow,
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: _House._front, borderRadius: BorderRadius.circular(R.s)),
+            child: CustomPaint(painter: _CutLine(cut: cut)),
+          ),
+        ),
         // Its day: in the middle, or up top over the lock till it comes.
         LayoutBuilder(builder: (_, box) {
           // Gold once its day has come; pale blue, as its lock, till then.
@@ -387,10 +404,14 @@ class _Shut extends StatelessWidget {
             ]),
           );
         }),
-      ]),
-    );
+      ]);
   }
 }
+
+/// How much bigger than its room a door's card is drawn, shut or open: its
+/// back only, not what is on it; and the room left round what is on an open
+/// one, inside its frame, with its back grown so.
+const _backGrow = 1.05, _grownPad = 1.0;
 
 /// A door's outline just inside its rounded edge: in gold dashes, and over
 /// them, [cut] of the way round from the middle of its top, a solid line, as
@@ -441,8 +462,24 @@ class _CutLine extends CustomPainter {
 /// rest of its set (no [frame] of its own) on [background]. A paper is shown
 /// in [colour], or its own (see [_paperShown]).
 class RewardTile extends StatelessWidget {
-  const RewardTile({super.key, required this.reward, this.frame = _red, this.background = C.paper, this.colour, this.ink = C.night800});
+  const RewardTile({super.key, required this.reward, this.frame = _red, this.background = C.paper, this.colour, this.ink = C.night800, this.backScale = 1, this.nameInset});
   final ({bool paper, String id}) reward;
+
+  /// The room left at either side of its name, if not as much as round its
+  /// picture: a long name then has more width, the picture kept as it was.
+  final double? nameInset;
+
+  /// The room round what is on it (inside its frame, if it has one), the gap
+  /// between its picture and its name, and its name's size.
+  static const pad = 6.0, nameGap = 4.0, nameSize = 12.0;
+
+  /// The side of the picture on a tile [height] tall, with no frame: what
+  /// is left over its name's two lines.
+  static double pictureSide(double height) => height - 2 * pad - nameGap - 2 * nameSize * ItemName.lineHeight;
+
+  /// How much bigger than its room its back (its ground and frame) is drawn;
+  /// what is on it keeps to its room.
+  final double backScale;
 
   /// Its name's colour: light on a dark ground.
   final Color ink;
@@ -453,17 +490,31 @@ class RewardTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final id = reward.id;
-    return Container(
-      padding: const EdgeInsets.all(6),
+    final back = DecoratedBox(
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(R.s),
-        border: frame == null ? null : Border.all(color: frame!, width: 3),
+        // As wide as a shut door's dashes, so the open door looks no smaller.
+        border: frame == null ? null : Border.all(color: frame!, width: _CutLine._width),
       ),
+    );
+    // Round what is on it, inside its frame; and how much of that its name
+    // may take back at either side.
+    final pad = RewardTile.pad + (frame == null ? 0 : _CutLine._width);
+    final wider = nameInset != null ? pad - nameInset! : (backScale > 1 ? RewardTile.pad - _grownPad : 0.0);
+    return Stack(fit: StackFit.expand, clipBehavior: Clip.none, children: [
+      backScale == 1 ? back : Transform.scale(scale: backScale, child: back),
+      Padding(
+      // Clear of the frame, as when it took room of its own; less room at the
+      // sides where its back is drawn bigger than its room (see [backScale]),
+      // so a long name has more width, the picture kept as it was.
+      padding: EdgeInsets.symmetric(horizontal: pad - wider, vertical: pad),
       child: Column(
         children: [
           Expanded(
-            child: Center(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: wider),
+              child: Center(
               child: reward.paper
                   ? AnimatedSwitcher(
                       // A new colour fading in over the last, as the shop's turn;
@@ -474,14 +525,16 @@ class RewardTile extends StatelessWidget {
                       child: PaperSwatch(key: ValueKey(colour), color: colour ?? _paperShown[id]?.rgb ?? Colors.white, pattern: id, flat: true),
                     )
                   : AspectRatio(aspectRatio: 1, child: CustomPaint(painter: _StencilPainter(id))),
+              ),
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: nameGap),
           // In two lines' room, a long name wrapping (see [ItemName]).
-          ItemName(tr(reward.paper ? 'pattern_$id' : 'stencil_$id'), size: 12, color: ink),
+          ItemName(tr(reward.paper ? 'pattern_$id' : 'stencil_$id'), size: nameSize, color: ink),
         ],
       ),
-    );
+      ),
+    ]);
   }
 }
 

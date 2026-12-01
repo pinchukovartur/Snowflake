@@ -89,6 +89,11 @@ class TutorialBubble extends StatelessWidget {
   /// bubble's brown outline.
   static const _ink = Color(0xFF533B22);
 
+  /// What it says: its size, the most lines it takes, and the least size it
+  /// shrinks to to keep to them.
+  static const _size = 22.0, _minSize = 14.0;
+  static const _maxLines = 4;
+
   /// The bubble's pop: the size it starts from, and how long it takes.
   static const _popFrom = .85;
   static const _pop = Duration(milliseconds: 350);
@@ -135,7 +140,35 @@ class TutorialBubble extends StatelessWidget {
             child: _BubbleFrame(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                child: Text(text, textAlign: TextAlign.center, style: body(22, weight: FontWeight.w800, color: _ink, height: 1.25)),
+                child: LayoutBuilder(builder: (ctx, box) {
+                  // At most [_maxLines] lines: a longer saying in smaller
+                  // letters (to [_minSize]) rather than a taller bubble.
+                  final around = DefaultTextStyle.of(ctx).style, scaler = MediaQuery.textScalerOf(ctx);
+                  TextStyle at(double size) => around.merge(body(size, weight: FontWeight.w800, color: _ink, height: 1.25));
+                  bool fits(double size) {
+                    final p = TextPainter(text: TextSpan(text: text, style: at(size)), textDirection: TextDirection.ltr, textScaler: scaler, maxLines: _maxLines)..layout(maxWidth: box.maxWidth);
+                    final over = p.didExceedMaxLines;
+                    p.dispose();
+                    return !over;
+                  }
+
+                  // The biggest in halves of a point that fits, found by
+                  // halving the range: smaller always fits if bigger does.
+                  var size = _size;
+                  if (!fits(size)) {
+                    var lo = 0, hi = ((_size - _minSize) * 2).floor() - 1;
+                    while (lo < hi) {
+                      final mid = (lo + hi + 1) ~/ 2;
+                      if (fits(_minSize + mid / 2)) {
+                        lo = mid;
+                      } else {
+                        hi = mid - 1;
+                      }
+                    }
+                    size = _minSize + lo / 2;
+                  }
+                  return Text(text, textAlign: TextAlign.center, maxLines: _maxLines, style: at(size));
+                }),
               ),
             ),
           ),
@@ -166,9 +199,11 @@ class _BubbleFrame extends StatelessWidget {
   /// The outline's outer corner radius, logical.
   static const _radius = 20.0;
 
-  /// The tail's width and height over width, and how high its bottom is off the
-  /// bubble's.
-  static const tailWidth = 17.0, _tailAspect = 96 / 97, _tailUp = 18.0;
+  /// The tail's width and height over width, and how far its middle is below
+  /// the bubble's: where a one-line bubble, the shortest, has it clear of its
+  /// rounded corner, so it points at the penguin (the row's middle) the same
+  /// however many lines it says.
+  static const tailWidth = 17.0, _tailAspect = 96 / 97, _tailBelowMiddle = 5.0;
 
   @override
   Widget build(BuildContext context) {
@@ -191,8 +226,14 @@ class _BubbleFrame extends StatelessWidget {
         // Under the outline, as far into it as it is wide.
         Positioned(
           left: -tailWidth + _outline / _cornerScale,
-          bottom: _tailUp,
-          child: Image.asset(_tail, width: tailWidth, height: tailWidth * _tailAspect),
+          top: 0,
+          bottom: 0,
+          child: Center(
+            child: Transform.translate(
+              offset: const Offset(0, _tailBelowMiddle),
+              child: Image.asset(_tail, width: tailWidth, height: tailWidth * _tailAspect),
+            ),
+          ),
         ),
         Positioned.fill(
           child: LayoutBuilder(builder: (_, box) {
