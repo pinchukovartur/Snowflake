@@ -2,7 +2,7 @@
 
 _Last updated: 25 November 2026 (rev. 4) · Applies to the Android app `com.Pinchukov.Snowflake`_
 
-Published page: https://pinchukovartur.github.io/Snowflake/privacy-policy.html
+Published page: https://pinchukovartur.github.io/privacy/snowflake/
 
 ---
 
