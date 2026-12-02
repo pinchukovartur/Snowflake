@@ -72,4 +72,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-ads-identifier:18.0.1")
     // Unity Ads through LevelPlay (pulls in com.unity3d.ads:unity-ads 4.22.0).
     implementation("com.unity3d.ads-mediation:unityads-adapter:5.17.0")
+    // Yandex Ads through LevelPlay (the adapter brings the Yandex Mobile Ads SDK
+    // itself since 5.17.0). Its ad unit ID lives in the LevelPlay dashboard.
+    implementation("com.unity3d.ads-mediation:yandex-adapter:5.18.0")
 }
