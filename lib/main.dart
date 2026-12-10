@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'ads.dart';
 import 'app_state.dart';
 import 'l10n.dart';
+import 'rate_us/rate_us.dart';
 import 'screens/cut_screen.dart';
 import 'shop.dart';
 import 'screens/flake_screen.dart';
@@ -54,9 +55,11 @@ Future<void> main() async {
   final game = GameState(prefs);
   // Prices and purchases made before come in when the store answers.
   Shop.instance.init(game);
+  RateUs.instance = RateUs(prefs);
   // Ads come up in the background; nothing waits on them. Any purchase
-  // turns interstitials off, as the shop says.
-  Ads.instance.noInterstitials = () => game.boughtAny;
+  // turns interstitials off, as the shop says; and there are none before
+  // the game has asked to be rated (see [RateUs]).
+  Ads.instance.noInterstitials = () => game.boughtAny || !RateUs.instance.adsAllowed;
   unawaited(Ads.instance.init());
   runApp(SnowflakeApp(game: game));
 }
@@ -197,13 +200,14 @@ class _GameShellState extends State<GameShell> {
         _screen = to;
       });
 
-  /// "Done" on the reveal: an interstitial, if one is due (see
-  /// [Ads.maybeShowInterstitial]), then a new flake.
+  /// "Done" on the reveal: the store's rate window if it is due (see
+  /// [RateUs]), else an interstitial if one is due (see
+  /// [Ads.maybeShowInterstitial]); then a new flake.
   Future<void> _revealDone() async {
     if (_leavingReveal) return;
     _leavingReveal = true;
     try {
-      await Ads.instance.maybeShowInterstitial();
+      if (!await RateUs.instance.maybeAsk()) await Ads.instance.maybeShowInterstitial();
     } finally {
       _leavingReveal = false;
     }
@@ -311,6 +315,7 @@ class _GameShellState extends State<GameShell> {
             _folds = folds;
             _paper = paper;
             _game.setLast(SavedFlake(cuts: shape, folds: folds, color: paper.color, pattern: paper.pattern, fav: true));
+            RateUs.instance.onUnfold();
             _screen = Screen.reveal;
           }),
         );

@@ -44,6 +44,8 @@ dependencies:
   flutter_soloud: 5.2.1
   in_app_purchase: 3.3.1
   unity_levelplay_mediation: 9.5.0
+  # The store's own rate window (lib/rate_us)
+  in_app_review: ^2.0.12
 
 dev_dependencies:
   flutter_test:
