@@ -43,9 +43,15 @@ const _outsideView = season == Season.winter ? _winterView : _autumnView;
 const _titleBg = 'assets/Window_Title_Bg.png';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.game, required this.onPlay, required this.onGallery, this.arriving, this.back, this.onArrived, this.onView, this.onTutorialDone, this.collectionArrow = false});
+  const HomeScreen({super.key, required this.game, required this.onPlay, required this.onGallery, required this.onTrees, required this.onSanta, this.arriving, this.back, this.onArrived, this.onView, this.onTutorialDone, this.collectionArrow = false});
   final GameState game;
   final VoidCallback onPlay, onGallery;
+
+  /// Opens the tree event's window (see [TreesScreen]).
+  final VoidCallback onTrees;
+
+  /// Opens the Christmas duel's window.
+  final VoidCallback onSanta;
 
   /// Off to a flake's own screen from the collection open for [WindowBack.pane],
   /// to come back to the window as it was left (see [back]).
@@ -1115,12 +1121,30 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       // the tutorial points at the collection, nor in the store's
                       // screenshots, see [storeShots]).
                       if (!widget.collectionArrow && !storeShots) ...[
-                        if (kDebugMode) ...[
-                          Align(alignment: Alignment.centerRight, child: AdventCheat(game: g)),
-                          const SizedBox(height: 8),
-                        ],
-                        // The shop at the left, across from the calendar.
-                        Row(children: [ShopButton(game: g), const Spacer(), AdventButton(game: g)]),
+                        // The shop at the left, across from the calendar,
+                        // each under an event: the trees over the shop,
+                        // Santa's duel over the calendar.
+                        // Faded out over the whole window, so the flakes
+                        // behind show; kept in place, and out of the way of taps.
+                        IgnorePointer(
+                          ignoring: _overview,
+                          child: AnimatedOpacity(
+                            opacity: _overview ? 0 : 1,
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeOut,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Column(mainAxisSize: MainAxisSize.min, children: [_TreesButton(onTap: widget.onTrees), const SizedBox(height: 14), ShopButton(game: g)]),
+                                const Spacer(),
+                                // Testing: the calendar's day, beside it (level
+                                // with its middle, over its shadow).
+                                if (kDebugMode) Padding(padding: const EdgeInsets.only(right: 10, bottom: 20), child: AdventCheat(game: g)),
+                                Column(mainAxisSize: MainAxisSize.min, children: [_SantaButton(onTap: widget.onSanta), const SizedBox(height: 14), AdventButton(game: g)]),
+                              ],
+                            ),
+                          ),
+                        ),
                         const SizedBox(height: 14),
                       ],
                       // Hidden rather than gone: the collection button keeps its place.
@@ -1547,4 +1571,87 @@ class _RowBounce extends Animatable<double> {
     if (local >= _turn) return 1;
     return 1 + _lift * math.sin(math.pi * local / _turn);
   }
+}
+
+/// The Christmas duel's button, over the calendar's and in the tree event's
+/// manner: Santa, close up, from the duel's picture.
+class _SantaButton extends StatelessWidget {
+  const _SantaButton({required this.onTap});
+  final VoidCallback onTap;
+
+  /// How much wider than the button the picture is drawn, and its width to
+  /// its height.
+  static const _santaScale = 1.35, _santaAspect = 995 / 823;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: tr('event_christmas'),
+    child: GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 64,
+        height: 64,
+        decoration: BoxDecoration(
+          color: const Color(0xFF241A78),
+          borderRadius: BorderRadius.circular(R.m),
+          border: Border.all(color: C.sun500, width: 4),
+          boxShadow: const [BoxShadow(color: Color(0xFF14104A), offset: Offset(0, 5))],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(R.m - 4),
+          // Santa from the duel, on the sky of its icon, head and shoulders,
+          // turned to face the other way.
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2D2376), Color(0xFF6F5F84)]),
+            ),
+            child: LayoutBuilder(
+              builder: (_, box) {
+                final s = box.maxWidth, w = s * _santaScale, h = w / _santaAspect;
+                return Stack(clipBehavior: Clip.none, children: [
+                  Positioned(
+                    // His face (half across the picture, 40% down) in the
+                    // middle, a little low.
+                    left: s * .5 - w * .5,
+                    top: s * .56 - h * .4,
+                    width: w,
+                    height: h,
+                    // Decoded small: the button is a fraction of its size.
+                    child: Transform.flip(flipX: true, child: const Image(image: ResizeImage(AssetImage('assets/Christmas/Christmas_Event_Santa.png'), width: 320))),
+                  ),
+                ]);
+              },
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The tree event's button, over the shop's and in its manner.
+class _TreesButton extends StatelessWidget {
+  const _TreesButton({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: tr('event_spiral'),
+    child: GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 64,
+        height: 64,
+        decoration: BoxDecoration(
+          color: C.mint700,
+          borderRadius: BorderRadius.circular(R.m),
+          border: Border.all(color: C.sun500, width: 4),
+          boxShadow: const [BoxShadow(color: Color(0xFF14664A), offset: Offset(0, 5))],
+        ),
+        child: const Icon(LucideIcons.treePine, size: 32, color: C.sun300),
+      ),
+    ),
+  );
 }

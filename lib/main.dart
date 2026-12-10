@@ -15,10 +15,12 @@ import 'screens/flake_screen.dart';
 import 'screens/gallery_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/reveal_screen.dart';
+import 'screens/trees_screen.dart';
 import 'snowflake/geometry.dart';
 import 'snowflake/svg_flakes.dart';
 import 'sound.dart';
 import 'theme/tokens.dart';
+import 'widgets/tree_toppers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,6 +39,7 @@ Future<void> main() async {
   await loadLocalization(prefs.getString(GameState.kLanguage));
   await loadSvgFlakes();
   await loadPaperTextures();
+  await loadTopperImages();
   await Sfx.init();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -106,7 +109,7 @@ class _SnowflakeAppState extends State<SnowflakeApp> {
   }
 }
 
-enum Screen { home, cut, reveal, gallery, flake }
+enum Screen { home, cut, reveal, gallery, flake, trees }
 
 /// Router + game state, mirrors ui_kits/app/App.jsx.
 class GameShell extends StatefulWidget {
@@ -128,6 +131,7 @@ class _GameShellState extends State<GameShell> {
 
   /// The home screen, asked first about the back button (see [HomeScreenState.handleBack]).
   final _homeKey = GlobalKey<HomeScreenState>();
+  final _cutKey = GlobalKey<CutScreenState>();
 
   /// The collection flake open on its own.
   SavedFlake? _shownFlake;
@@ -222,11 +226,36 @@ class _GameShellState extends State<GameShell> {
       case Screen.flake:
         _flakeBack();
       case Screen.cut:
+        // A tree being cut: back to the tree event's window.
+        if (_cutKey.currentState?.handleBack() ?? false) return;
         // Home locked till the first cut: back leaves the game, as from home.
         _game.tutorialSeen(firstUnfoldTutorial) ? _go(Screen.home) : SystemNavigator.pop();
       case Screen.gallery:
         _collectionTutorial ? _finishCollectionTutorial() : _go(Screen.home);
+      case Screen.trees:
+        _go(_treesFrom);
     }
+  }
+
+  /// Where the tree event's window was opened from, to go back to.
+  Screen _treesFrom = Screen.home;
+
+  void _openTrees() {
+    _treesFrom = _screen == Screen.cut ? Screen.cut : Screen.home;
+    _go(Screen.trees);
+  }
+
+  /// Off to the Christmas duel's window, from its button at home.
+  void _openSanta() {
+    _session.santaPending = true;
+    _go(Screen.cut);
+  }
+
+  /// Off to cut a tree: for hill [slot], or for none (endless).
+  void _cutTree(int? slot) {
+    _session.spiralSlot = slot;
+    _session.spiralPending = true;
+    _go(Screen.cut);
   }
 
   /// Back from the flake on its own: to the window it was opened from, as it
@@ -255,6 +284,8 @@ class _GameShellState extends State<GameShell> {
           // Picks up the unfinished flake, if any: leaving for the home screen keeps it.
           onPlay: () => _go(Screen.cut),
           onGallery: () => _go(Screen.gallery),
+          onTrees: _openTrees,
+          onSanta: _openSanta,
           arriving: _toHang,
           back: _backTo,
           onArrived: () => _toHang = _backTo = null,
@@ -268,9 +299,12 @@ class _GameShellState extends State<GameShell> {
         );
       case Screen.cut:
         return CutScreen(
+          key: _cutKey,
           game: _game,
           session: _session,
           onHome: () => _go(Screen.home),
+          onTrees: _openTrees,
+          onTreesBack: () => _go(Screen.trees),
           onUnfold: (shape, folds, paper, duelFlake) => setState(() {
             _duelFlake = duelFlake;
             _cuts = shape;
@@ -280,6 +314,8 @@ class _GameShellState extends State<GameShell> {
             _screen = Screen.reveal;
           }),
         );
+      case Screen.trees:
+        return TreesScreen(game: _game, onBack: () => _go(_treesFrom), onSlot: _cutTree, onEndless: () => _cutTree(null));
       case Screen.reveal:
         return RevealScreen(
           cuts: _cuts,

@@ -48,6 +48,8 @@ final Map<String, List<Cut>> snowflakePresets = {
   'rhombi': _rhombi(),
   // Christmas pack, four-fold.
   'snowmen': _snowmen(),
+  // The spiral tree event's sample, four-fold: each layer a star.
+  'spiral_star': _spiralStar(),
 };
 
 /// Half-angle of a six-fold wedge, which the Halloween presets are drawn for.
@@ -82,6 +84,16 @@ List<Cut> _branched({double hole = 0, required double ring, required List<double
   }
   if (hole > 0) cuts.add(_circle(Offset.zero, hole, 24));
   return cuts;
+}
+
+/// A four-fold star: the wedge cut away from its right fold in from the
+/// rim's middle to near the centre, so every layer of a spiral tree cut
+/// from it (smaller and smaller) is a star of its own.
+List<Cut> _spiralStar() {
+  const half = math.pi / 8;
+  return [
+    [_polar(1.3, .02), _polar(1.3, half + .2), _polar(.1, half + .2), _polar(.1, half)],
+  ];
 }
 
 /// Everything but [keep] (a closed outline, in wedge units) cut away: one
