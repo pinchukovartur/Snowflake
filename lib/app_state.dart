@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'l10n.dart';
 import 'snowflake/geometry.dart';
+import 'snowflake/spiral_tree.dart';
 
 /// For the store's screenshots: the game as a player who has bought nothing
 /// sees it, but none of the testing switches below on, no shop or advent
@@ -661,4 +662,122 @@ class GameState extends ChangeNotifier {
   void _storeWindow() => _prefs.setString(_kWindow, jsonEncode({
         for (final MapEntry(:key, :value) in window.entries) '$key': value == null ? null : saved.indexOf(value),
       }));
+
+  // ---- The spiral tree event -------------------------------------------
+
+  static const _kTrees = 'trees.v1';
+  static const _kTreeSlots = 'trees.slots.v1';
+
+  /// How many trees stand on the hills of the tree event's window.
+  static int get treeSlots => treeHills.length;
+
+  /// Every tree the player made in the tree event, oldest first, whether
+  /// put on a hill or not. Read from storage the first time asked for.
+  List<SavedFlake> get trees {
+    _loadTrees();
+    return _trees!;
+  }
+
+  /// The tree on each hill (see [treeSlots]), or null for one still bare.
+  List<SavedFlake?> get treeSlotsFilled {
+    _loadTrees();
+    return _slots!;
+  }
+
+  List<SavedFlake>? _trees;
+  List<SavedFlake?>? _slots;
+
+  /// The JSON of the tree last added (see [addTree]), so going back to the
+  /// board and on to the tree again doesn't add it twice.
+  String? _lastTree;
+
+  void _loadTrees() {
+    if (_trees != null) return;
+    _trees = [];
+    _slots = List.filled(treeSlots, null);
+    SavedFlake? read(Object? j) => j == null ? null : SavedFlake.fromJson((j as Map).cast<String, Object?>());
+    try {
+      final t = _prefs.getString(_kTrees);
+      if (t != null) _trees!.addAll((jsonDecode(t) as List).map(read).whereType<SavedFlake>());
+      final sl = _prefs.getString(_kTreeSlots);
+      if (sl != null) {
+        final list = jsonDecode(sl) as List;
+        for (var i = 0; i < treeSlots && i < list.length; i++) {
+          _slots![i] = read(list[i]);
+        }
+      }
+    } catch (e) {
+      // A broken record must not stop the game.
+      debugPrint('Trees not restored: $e');
+    }
+  }
+
+  /// Adds [f] to [trees], unless it is the very tree added last.
+  void addTree(SavedFlake f) {
+    final key = jsonEncode(f.toJson());
+    if (key == _lastTree) return;
+    _lastTree = key;
+    trees.add(f);
+    _storeTrees();
+    notifyListeners();
+  }
+
+  /// Takes [f] out of [trees] (the hills keep theirs), as the player asked;
+  /// to be undone while still in the collection (see [deletedTree]).
+  void deleteTree(SavedFlake f) {
+    deletedTree = (tree: f, at: trees.indexOf(f));
+    trees.remove(f);
+    _lastTree = null;
+    _storeTrees();
+    notifyListeners();
+  }
+
+  /// The tree [deleteTree]d last, with its place in [trees], while that can
+  /// still be undone: until the player leaves the collection (see
+  /// [forgetDeletedTree]). Not stored.
+  ({SavedFlake tree, int at})? deletedTree;
+
+  /// Puts the [deletedTree] back where it was.
+  void undoDeleteTree() {
+    final d = deletedTree;
+    if (d == null) return;
+    deletedTree = null;
+    trees.insert(d.at.clamp(0, trees.length), d.tree);
+    _storeTrees();
+    notifyListeners();
+  }
+
+  /// The [deletedTree] is gone for good: no more undoing it.
+  void forgetDeletedTree() {
+    if (deletedTree == null) return;
+    deletedTree = null;
+    notifyListeners();
+  }
+
+  void _storeTrees() => _prefs.setString(_kTrees, jsonEncode([for (final t in trees) t.toJson()]));
+
+  /// Testing: the tree event afresh, its hills bare and its collection empty.
+  void resetTrees() {
+    _trees = [];
+    _slots = List.filled(treeSlots, null);
+    _lastTree = null;
+    deletedTree = null;
+    freshTreeSlot = null;
+    _prefs
+      ..remove(_kTrees)
+      ..remove(_kTreeSlots);
+    notifyListeners();
+  }
+
+  /// The hill a tree was just put on (see [placeTree]), for the event's
+  /// window to set it down with a bounce; cleared once it has. Not stored.
+  int? freshTreeSlot;
+
+  /// Puts [f] on hill [slot], in place of the tree there, if any.
+  void placeTree(int slot, SavedFlake f) {
+    treeSlotsFilled[slot] = f;
+    freshTreeSlot = slot;
+    _prefs.setString(_kTreeSlots, jsonEncode([for (final t in treeSlotsFilled) t?.toJson()]));
+    notifyListeners();
+  }
 }

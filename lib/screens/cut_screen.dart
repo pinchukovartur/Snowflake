@@ -12,6 +12,7 @@ import '../snowflake/cut_board.dart';
 import '../snowflake/detach.dart';
 import '../snowflake/geometry.dart';
 import '../snowflake/snowflake_view.dart';
+import '../snowflake/spiral_tree.dart';
 import '../sound.dart';
 import '../theme/tokens.dart';
 import '../widgets/design_scale.dart';
@@ -143,6 +144,15 @@ class CutSession {
   /// The event being played, if any: kept here, not on the screen, so it
   /// outlasts leaving the screen and coming back.
   _EventRun? _event;
+
+  /// Set to start the spiral tree event as the cut screen opens (from the
+  /// tree event's window), for hill [spiralSlot], or for none (endless).
+  bool spiralPending = false;
+  int? spiralSlot;
+
+  /// Set to open the Christmas duel's window as the cut screen opens (from
+  /// its button on the home screen).
+  bool santaPending = false;
 }
 
 /// How long a help shows the event flake's cuts, and how long from asking
@@ -155,10 +165,16 @@ const _helpCooldown = Duration(seconds: 6);
 typedef _EventRun = ({String event, _EventFlake flake, CutState before, Paper paper, List<CutState> past, List<CutState> future});
 
 class CutScreen extends StatefulWidget {
-  const CutScreen({super.key, required this.game, required this.session, required this.onHome, required this.onUnfold});
+  const CutScreen({super.key, required this.game, required this.session, required this.onHome, required this.onUnfold, required this.onTrees, required this.onTreesBack});
   final GameState game;
   final CutSession session;
   final VoidCallback onHome;
+
+  /// Opens the tree event's window (see [TreesScreen]).
+  final VoidCallback onTrees;
+
+  /// Back to the tree event's window, a tree cut (or not) for it.
+  final VoidCallback onTreesBack;
 
   /// [shape] is the player's cuts plus the pieces that fell off; [duelFlake]
   /// the duel's flake being cut, if it is one (its blow lands only once the
@@ -166,10 +182,10 @@ class CutScreen extends StatefulWidget {
   final void Function(List<Cut> shape, int folds, Paper paper, DuelHit? duelFlake) onUnfold;
 
   @override
-  State<CutScreen> createState() => _CutScreenState();
+  State<CutScreen> createState() => CutScreenState();
 }
 
-class _CutScreenState extends State<CutScreen> with TickerProviderStateMixin {
+class CutScreenState extends State<CutScreen> with TickerProviderStateMixin {
   CutSession get _s => widget.session;
   List<Cut> get _cuts => _s.cuts;
   List<List<Cut>> get _drops => _s.drops;
@@ -225,9 +241,40 @@ class _CutScreenState extends State<CutScreen> with TickerProviderStateMixin {
   /// Bumped to give the board a fresh start (unzoomed) when an event begins.
   int _boardKey = 0;
 
+  /// The spiral tree event's paper, fresh (ending the event under way, if any).
+  void _startSpiral() {
+    if (_eventOn) _endEvent();
+    final f = _allEvents.firstWhere((e) => e.id == _spiralEvent).flakes.first;
+    final slot = _s.spiralSlot;
+    // A hill's tree on its hill's paper (see [treeHills]); an endless one
+    // on the event's.
+    _startEvent(_spiralEvent, slot == null ? f : (preset: f.preset, folds: f.folds, color: treeHills[slot].color, pattern: treeHills[slot].pattern));
+    setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    // Come from the tree event's window: a tree to cut.
+    if (_s.spiralPending) {
+      _s.spiralPending = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _startSpiral();
+      });
+    }
+    // Come from the Christmas duel's button at home: its window, and home
+    // again if it is left without a flake picked.
+    if (_s.santaPending) {
+      _s.santaPending = false;
+      final i = _events.indexWhere((e) => e.id == _christmasEvent);
+      if (i >= 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() => _event = i);
+          _chooseEventFlake(fromHome: true);
+        });
+      }
+    }
     // On to a fresh flake after a duel's flake was done for the first time:
     // its window opens, to show the blow land.
     if (widget.game.duelFresh != null) {
@@ -243,9 +290,12 @@ class _CutScreenState extends State<CutScreen> with TickerProviderStateMixin {
   }
 
   /// Shows the event's flakes full screen; the one picked starts it (ending
-  /// the one under way, if any).
-  Future<void> _chooseEventFlake() async {
+  /// the one under way, if any). Left without one picked, home again when
+  /// [fromHome].
+  Future<void> _chooseEventFlake({bool fromHome = false}) async {
     final e = _events[_event];
+    // Its own window, with the hills to make trees for.
+    if (e.id == _spiralEvent) return widget.onTrees();
     final f = await Navigator.of(context).push<_EventFlake>(
       PageRouteBuilder(
         // On a Material of its own, for the text styles a route of its own lacks.
@@ -253,7 +303,11 @@ class _CutScreenState extends State<CutScreen> with TickerProviderStateMixin {
         transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
       ),
     );
-    if (f == null || !mounted) return;
+    if (!mounted) return;
+    if (f == null) {
+      if (fromHome) widget.onHome();
+      return;
+    }
     if (_eventOn) _endEvent();
     _startEvent(e.id, f);
   }
@@ -270,6 +324,11 @@ class _CutScreenState extends State<CutScreen> with TickerProviderStateMixin {
     // Fresh paper, folded like the event's flake.
     _show((cuts: const [], drops: const [], folds: f.folds));
     _intro?.dispose();
+    // No flake to show coming in: the stack is there at once.
+    if (event == _spiralEvent) {
+      _intro = null;
+      return;
+    }
     _foldSecs = 2 * unfoldSpan(f.folds);
     _intro = AnimationController(vsync: this, duration: Duration(milliseconds: (_introSecs * 1000).round()))
       ..addListener(_onTick)
@@ -431,6 +490,71 @@ class _CutScreenState extends State<CutScreen> with TickerProviderStateMixin {
     _s.past.add(_state);
     _s.future.clear();
     _show(next);
+  }
+
+  /// The spiral tree event is on: the paper is a stack of discs.
+  bool get _spiralOn => _s._event?.event == _spiralEvent;
+
+  /// Out of the tree being cut, back to the tree event's window.
+  void _leaveSpiral() {
+    _endEvent();
+    widget.onTreesBack();
+  }
+
+  /// The Christmas duel's id (see [_allEvents]).
+  static const _christmasEvent = 'christmas';
+
+  /// Out of the event under way: of the tree event or the Christmas duel,
+  /// back to its window; of any other, to the board as it was.
+  void _leaveEvent() {
+    final id = _s._event?.event;
+    if (id == _spiralEvent) return _leaveSpiral();
+    _endEvent();
+    if (id != _christmasEvent) return;
+    final i = _events.indexWhere((e) => e.id == id);
+    if (i < 0) return;
+    setState(() => _event = i);
+    _chooseEventFlake();
+  }
+
+  /// The system's back: out of a tree being cut, or a Christmas flake, to
+  /// its event's window. False when it is not this screen's to handle.
+  bool handleBack() {
+    final id = _s._event?.event;
+    if (id != _spiralEvent && id != _christmasEvent) return false;
+    _leaveEvent();
+    return true;
+  }
+
+  /// The stack as cut, raised and twisted into its tree.
+  ///
+  /// Every tree made goes in the event's collection. One cut for a hill is
+  /// put on it, and the event's window opens again; an endless one is
+  /// followed by a fresh stack.
+  void _showTree() {
+    final tree = SavedFlake(cuts: [..._cuts, ..._fallen], folds: _folds, color: _paper.color, pattern: _paper.pattern);
+    widget.game.addTree(tree);
+    final slot = _s.spiralSlot;
+    Navigator.of(context).push(PageRouteBuilder(
+      // On a Material of its own, for the text styles a route of its own lacks.
+      pageBuilder: (context, _, _) => Material(
+        type: MaterialType.transparency,
+        child: _SpiralTreeScreen(
+          game: widget.game,
+          tree: tree,
+          paper: _paper,
+          topper: slot == null ? null : treeHills[slot].topper,
+          action: tr(slot == null ? 'tree_new' : 'tree_place'),
+          onAction: () {
+            Navigator.of(context).pop();
+            if (slot == null) return _startSpiral();
+            widget.game.placeTree(slot, tree);
+            _leaveSpiral();
+          },
+        ),
+      ),
+      transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
+    ));
   }
 
   /// Unfolds the flake as cut, saying whether it is a duel's.
@@ -677,7 +801,8 @@ class _CutScreenState extends State<CutScreen> with TickerProviderStateMixin {
                                     child: CutBoard(
                                       key: ValueKey(_boardKey),
                                       paperOpacity: _paperShown,
-                                      hintCuts: _eventOn ? snowflakePresets[_s._event!.flake.preset] ?? const [] : const [],
+                                      stack: _spiralOn,
+                                      hintCuts: _eventOn && !_spiralOn ? snowflakePresets[_s._event!.flake.preset] ?? const [] : const [],
                                       hintOpacity: _hintOpacity,
                                       height: h,
                                       topInset: topRowFoot,
@@ -991,9 +1116,11 @@ class _CutScreenState extends State<CutScreen> with TickerProviderStateMixin {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Btn(tr('back'), icon: LucideIcons.arrowLeft, variant: Variant.light, size: BtnSize.l, padX: 8, block: true, onTap: _endEvent),
-                              const SizedBox(height: 12),
-                              Center(
+                              // Out of the event; out of a tree, back to its window.
+                              Btn(tr('back'), icon: LucideIcons.arrowLeft, variant: Variant.light, size: BtnSize.l, padX: 8, block: true, onTap: _leaveEvent),
+                              // Nothing to give away in the spiral tree.
+                              if (!_spiralOn) const SizedBox(height: 12),
+                              if (!_spiralOn) Center(
                                 child: AnimatedBuilder(
                                   animation: _cooldown,
                                   builder: (_, _) => RoundBtn.text(
@@ -1040,7 +1167,7 @@ class _CutScreenState extends State<CutScreen> with TickerProviderStateMixin {
                   ),
                 // Testing: the event's flake cut out perfectly (see [eventCheat]),
                 // right of the tool row.
-                if (eventCheat && _eventOn)
+                if (eventCheat && _eventOn && !_spiralOn)
                   Positioned(
                     right: screenPad,
                     bottom: 12,
@@ -1069,12 +1196,12 @@ class _CutScreenState extends State<CutScreen> with TickerProviderStateMixin {
                       Beckon(
                         on: _tutorialUnfold && _cuts.isNotEmpty,
                         child: Btn(
-                          tr('unfold'),
+                          tr(_spiralOn ? 'done' : 'unfold'),
                           // No icon: with three round buttons beside it, the word needs the room.
                           size: BtnSize.l,
                           block: true,
                           disabled: _cuts.isEmpty || _tutorialLocks,
-                          onTap: _unfold,
+                          onTap: _spiralOn ? _showTree : _unfold,
                         ),
                       ),
                       // Right of centre, clear of the paper button above.
@@ -1137,6 +1264,19 @@ const List<_Event> _allEvents = [
       (preset: 'rhombi', folds: 6, color: PaperColor.mint, pattern: 'plain'),
     ],
   ),
+  // A stack of discs cut at once and twisted into a spiral tree (see
+  // [SpiralTreeView]), in a window of its own (see [TreesScreen]). Nothing
+  // to make again: its one flake is only the paper to start on, and the
+  // panel's picture.
+  (
+    id: _spiralEvent,
+    title: 'event_spiral',
+    image: null,
+    loud: false,
+    boss: null,
+    art: null,
+    flakes: [(preset: 'spiral_star', folds: 4, color: PaperColor.green, pattern: 'plain')],
+  ),
   (
     id: 'halloween',
     title: 'event_halloween',
@@ -1187,6 +1327,9 @@ const List<_Event> _allEvents = [
     ],
   ),
 ];
+
+/// The spiral tree event's id (see [_allEvents]).
+const _spiralEvent = 'spiral';
 
 /// Duels with the player's witch switched off for now: her pictures kept
 /// (see [_DuelArt]), but not shown.
@@ -1348,7 +1491,14 @@ class _EventPanelState extends State<_EventPanel> {
       },
       // Tilted 10° clockwise, only here: a playful touch for events. Turned as
       // a whole, so the flake keeps its baked image.
-      child: _ShadowedFlake(f, size: size, angle: 10 * math.pi / 180, key: ValueKey('${widget.index}/$_flake')),
+      child: e.id == _spiralEvent
+          ? SizedBox.square(
+              // One picture, never turned for another.
+              key: const ValueKey('spiral'),
+              dimension: size,
+              child: FittedBox(child: SpiralTreeView(cuts: snowflakePresets[f.preset]!, folds: f.folds, color: f.color.rgb, size: size, animate: false, interactive: false)),
+            )
+          : _ShadowedFlake(f, size: size, angle: 10 * math.pi / 180, key: ValueKey('${widget.index}/$_flake')),
     );
     final image = e.image;
     // The flake 66% of the panel; under it, what the panel has left (the gap
@@ -2589,4 +2739,110 @@ class _TablePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TablePainter old) => old.color != color;
+}
+
+/// The spiral tree cut on the board (see [SpiralTreeView]): to look at and
+/// turn, then to put on its hill or cut another (the panel's main button),
+/// or back to the board as it was.
+class _SpiralTreeScreen extends StatefulWidget {
+  const _SpiralTreeScreen({required this.game, required this.tree, required this.paper, required this.topper, required this.action, required this.onAction});
+  final GameState game;
+
+  /// The tree, already in the event's collection (see [GameState.addTree]).
+  final SavedFlake tree;
+  final Paper paper;
+
+  /// What tops the tree: its hill's (see [treeHills]), if cut for one.
+  final String? topper;
+
+  /// The panel's main button: [action] its word, [onAction] what it does.
+  final String action;
+  final VoidCallback onAction;
+
+  @override
+  State<_SpiralTreeScreen> createState() => _SpiralTreeScreenState();
+}
+
+/// The panel under the tree as under an unfolded flake (see [RevealScreen]):
+/// the main button; back to the board; the collection's heart, which takes
+/// the tree out of it again and puts it back.
+class _SpiralTreeScreenState extends State<_SpiralTreeScreen> {
+  bool _saved = true;
+
+  void _toggleSaved() {
+    final g = widget.game;
+    if (_saved) {
+      g
+        ..deleteTree(widget.tree)
+        ..forgetDeletedTree();
+    } else {
+      g.addTree(widget.tree);
+    }
+    setState(() => _saved = !_saved);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return SkyBackground(
+      child: SafeArea(
+        child: Stack(children: [
+          // The tree in the room left over the panel.
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: 230,
+            child: Center(
+              child: SpiralTreeView(
+                cuts: widget.tree.cuts,
+                folds: widget.tree.folds,
+                color: widget.paper.color,
+                pattern: widget.paper.pattern,
+                size: math.min(size.width * .72, (size.height - 230) * .45),
+                topper: widget.topper,
+              ),
+            ),
+          ),
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 12,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: Motion.pop,
+              builder: (_, v, child) => Opacity(
+                opacity: v,
+                child: Transform.scale(scale: .6 + .4 * Motion.bounce.transform(v), child: child),
+              ),
+              child: Center(
+                child: DsDialog(
+                  title: tr('great'),
+                  actions: [
+                    Btn(widget.action, block: true, onTap: widget.onAction),
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Btn(tr('back'), variant: Variant.light, onTap: () => Navigator.of(context).pop()),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Btn(
+                          _saved ? tr('in_collection') : tr('to_collection'),
+                          variant: Variant.secondary,
+                          icon: _saved ? Icons.favorite : LucideIcons.heart,
+                          iconColor: _saved ? C.berry600 : null,
+                          block: true,
+                          onTap: _toggleSaved,
+                        ),
+                      ),
+                    ]),
+                  ],
+                  // No words: the tree says it.
+                  child: const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
 }

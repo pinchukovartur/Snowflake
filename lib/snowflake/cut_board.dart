@@ -8,6 +8,7 @@ import '../theme/tokens.dart';
 import 'detach.dart';
 import 'geometry.dart';
 import 'snowflake_view.dart';
+import 'spiral_tree.dart';
 
 /// Interactive folded wedge: drag a loop to cut a piece out or a line to slit
 /// the paper (tool `free`). Any other tool is a stencil shape (see
@@ -46,7 +47,12 @@ class CutBoard extends StatefulWidget {
     this.onStencilPlace,
     this.topInset = 0,
     this.bottomInset = 0,
+    this.stack = false,
   });
+
+  /// The paper is a stack of discs, each cut the same way (the spiral tree
+  /// event): those under the top one show behind it (see [drawSpiralBehind]).
+  final bool stack;
 
   final List<Cut> cuts, fallen;
   /// A cut made: one, or a stencil's several parts at once (see
@@ -595,6 +601,7 @@ class _CutBoardState extends State<CutBoard> with TickerProviderStateMixin {
             pattern: widget.pattern,
             paperOpacity: widget.paperOpacity,
             hint: widget.hintOpacity > 0 ? (cuts: widget.hintCuts, opacity: widget.hintOpacity) : null,
+            stack: widget.stack,
             dpr: MediaQuery.devicePixelRatioOf(context),
           );
       final board = Listener(
@@ -658,7 +665,11 @@ class _BoardPainter extends CustomPainter {
     required this.paperOpacity,
     required this.hint,
     required this.dpr,
+    this.stack = false,
   }) : super(repaint: sheen);
+
+  /// See [CutBoard.stack].
+  final bool stack;
 
   final _BoardLayer layer;
 
@@ -732,6 +743,10 @@ class _BoardPainter extends CustomPainter {
       }
       // The folded paper shows its top layer (see [foldedTop]), so the flake
       // opens from just what the board showed.
+      // A stack's lower layers, behind the top one.
+      if (stack) {
+        drawSpiralBehind(canvas, s, C.snow100, () => drawWedge(canvas, s, [...cuts, ...fallen], half, fill, pattern: pattern, sheen: false, pos: foldedTop(folds), folds: folds, icing: color, dpr: dpr));
+      }
       drawWedge(canvas, s, [...cuts, ...fallen], half, glass ? (Paint()..color = glassTint(color)) : fill, pattern: pattern, sheen: !glass, sheenTime: sheen?.value ?? 0, pos: foldedTop(folds), folds: folds, icing: color, dpr: dpr);
       if (glass) {
         canvas.restore();
@@ -961,6 +976,7 @@ class _BoardPainter extends CustomPainter {
         o.paperOpacity != paperOpacity ||
         o.sheen != sheen ||
         o.dpr != dpr ||
+        o.stack != stack ||
         o.s != s;
     if (layer == _BoardLayer.paper) return paper;
     return paper ||
