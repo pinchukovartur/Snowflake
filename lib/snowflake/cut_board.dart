@@ -745,7 +745,7 @@ class _BoardPainter extends CustomPainter {
       // opens from just what the board showed.
       // A stack's lower layers, behind the top one.
       if (stack) {
-        drawSpiralBehind(canvas, s, C.snow100, () => drawWedge(canvas, s, [...cuts, ...fallen], half, fill, pattern: pattern, sheen: false, pos: foldedTop(folds), folds: folds, icing: color, dpr: dpr));
+        drawSpiralBehind(canvas, s, () => drawWedge(canvas, s, [...cuts, ...fallen], half, fill, pattern: pattern, sheen: false, pos: foldedTop(folds), folds: folds, icing: color, dpr: dpr));
       }
       drawWedge(canvas, s, [...cuts, ...fallen], half, glass ? (Paint()..color = glassTint(color)) : fill, pattern: pattern, sheen: !glass, sheenTime: sheen?.value ?? 0, pos: foldedTop(folds), folds: folds, icing: color, dpr: dpr);
       if (glass) {

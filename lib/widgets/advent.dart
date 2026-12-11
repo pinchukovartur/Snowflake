@@ -47,7 +47,7 @@ class AdventButton extends StatelessWidget {
                 color: _House._front,
                 borderRadius: BorderRadius.circular(R.m),
                 border: Border.all(color: _red, width: 4),
-                boxShadow: const [BoxShadow(color: Color(0xFF18224A), offset: Offset(0, 5))],
+                boxShadow: const [btnDrop, BoxShadow(color: Color(0xFF18224A), offset: Offset(0, 5))],
               ),
               child: const Icon(LucideIcons.gift, size: 30, color: _gold),
             ),

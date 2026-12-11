@@ -7,9 +7,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../l10n.dart';
 import '../app_state.dart';
+import '../season.dart';
 import '../shop.dart';
 import '../snowflake/snowflake_view.dart';
 import '../theme/tokens.dart';
+import 'cut_screen.dart' show christmasFlakesLeft;
 import '../widgets/advent.dart';
 import '../widgets/shop_dialog.dart';
 import '../widgets/ds.dart';
@@ -22,22 +24,6 @@ import '../widgets/window_decor.dart';
 /// The coin counter is off until coins are earned and spent somewhere;
 /// the coins themselves are still kept (see GameState.coins).
 const _showCoins = false;
-
-/// What the window looks out on. Set by hand for each release: winter for the
-/// Christmas one.
-enum Season { autumn, winter }
-
-const season = Season.winter;
-
-/// The autumn view: a sunny sky with a maple in leaf, seen through the glass.
-const _autumnView = 'assets/Autumn_Window_Bg.png';
-
-/// The winter view: a snowy plain under the northern lights, snow falling
-/// over it (see [_Snowfall]).
-const _winterView = 'assets/Winter_Window_Bg.png';
-
-/// The view through the glass this season.
-const _outsideView = season == Season.winter ? _winterView : _autumnView;
 
 /// A patch of frost behind the game's title on the window.
 const _titleBg = 'assets/Window_Title_Bg.png';
@@ -787,7 +773,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final hazeHeight = _playMiddle + _hazeFade + bottomInset;
     final view = Stack(
       children: [
-        // Outside the window: the season's view (see [_outsideView]), centred
+        // Outside the window: the season's view (see [outsideView]), centred
         // and a fifth taller than the screen, so its edges show through. It
         // drifts a little as the windows pan, being further off.
         Positioned.fill(
@@ -802,7 +788,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   child: AnimatedBuilder(
                     animation: _view,
                     builder: (_, child) => Transform.translate(offset: _outsideShift, child: child),
-                    child: RepaintBoundary(child: Image.asset(_outsideView, fit: BoxFit.cover)),
+                    child: RepaintBoundary(child: Image.asset(outsideView, fit: BoxFit.cover)),
                   ),
                 ),
               );
@@ -1114,13 +1100,14 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 ),
               if (!_tutorial)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(32, 0, 32, 28),
+                  padding: const EdgeInsets.fromLTRB(screenPad, 0, screenPad, 28),
                   child: Column(
                     children: [
                       // The advent calendar, over "play" at the right (not while
                       // the tutorial points at the collection, nor in the store's
-                      // screenshots, see [storeShots]).
-                      if (!widget.collectionArrow && !storeShots) ...[
+                      // screenshots, see [storeShots], nor in a build without
+                      // them, see [noHomeIcons]).
+                      if (!widget.collectionArrow && !storeShots && !noHomeIcons) ...[
                         // The shop at the left, across from the calendar,
                         // each under an event: the trees over the shop,
                         // Santa's duel over the calendar.
@@ -1135,12 +1122,12 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Column(mainAxisSize: MainAxisSize.min, children: [_TreesButton(onTap: widget.onTrees), const SizedBox(height: 14), ShopButton(game: g)]),
+                                Column(mainAxisSize: MainAxisSize.min, children: [_TreesButton(left: g.treeSlotsFilled.where((t) => t == null).length, onTap: widget.onTrees), const SizedBox(height: 14), ShopButton(game: g)]),
                                 const Spacer(),
                                 // Testing: the calendar's day, beside it (level
                                 // with its middle, over its shadow).
                                 if (kDebugMode) Padding(padding: const EdgeInsets.only(right: 10, bottom: 20), child: AdventCheat(game: g)),
-                                Column(mainAxisSize: MainAxisSize.min, children: [_SantaButton(onTap: widget.onSanta), const SizedBox(height: 14), AdventButton(game: g)]),
+                                Column(mainAxisSize: MainAxisSize.min, children: [_SantaButton(left: christmasFlakesLeft(g), onTap: widget.onSanta), const SizedBox(height: 14), AdventButton(game: g)]),
                               ],
                             ),
                           ),
@@ -1150,7 +1137,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       // Hidden rather than gone: the collection button keeps its place.
                       Visibility.maintain(
                         visible: !widget.collectionArrow,
-                        child: Btn(tr('play'), size: BtnSize.l, icon: LucideIcons.play, block: true, onTap: widget.onPlay),
+                        child: Btn(tr('play'), size: BtnSize.l, icon: LucideIcons.play, block: true, snow: true, onTap: widget.onPlay),
                       ),
                       const SizedBox(height: 12),
                       Stack(clipBehavior: Clip.none, alignment: Alignment.bottomCenter, children: [
@@ -1576,8 +1563,11 @@ class _RowBounce extends Animatable<double> {
 /// The Christmas duel's button, over the calendar's and in the tree event's
 /// manner: Santa, close up, from the duel's picture.
 class _SantaButton extends StatelessWidget {
-  const _SantaButton({required this.onTap});
+  const _SantaButton({required this.left, required this.onTap});
   final VoidCallback onTap;
+
+  /// The duel's flakes still to cut (see [_LeftBadge]).
+  final int left;
 
   /// How much wider than the button the picture is drawn, and its width to
   /// its height.
@@ -1589,39 +1579,42 @@ class _SantaButton extends StatelessWidget {
     label: tr('event_christmas'),
     child: GestureDetector(
       onTap: onTap,
-      child: Container(
-        width: 64,
-        height: 64,
-        decoration: BoxDecoration(
-          color: const Color(0xFF241A78),
-          borderRadius: BorderRadius.circular(R.m),
-          border: Border.all(color: C.sun500, width: 4),
-          boxShadow: const [BoxShadow(color: Color(0xFF14104A), offset: Offset(0, 5))],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(R.m - 4),
-          // Santa from the duel, on the sky of its icon, head and shoulders,
-          // turned to face the other way.
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2D2376), Color(0xFF6F5F84)]),
-            ),
-            child: LayoutBuilder(
-              builder: (_, box) {
-                final s = box.maxWidth, w = s * _santaScale, h = w / _santaAspect;
-                return Stack(clipBehavior: Clip.none, children: [
-                  Positioned(
-                    // His face (half across the picture, 40% down) in the
-                    // middle, a little low.
-                    left: s * .5 - w * .5,
-                    top: s * .56 - h * .4,
-                    width: w,
-                    height: h,
-                    // Decoded small: the button is a fraction of its size.
-                    child: Transform.flip(flipX: true, child: const Image(image: ResizeImage(AssetImage('assets/Christmas/Christmas_Event_Santa.png'), width: 320))),
-                  ),
-                ]);
-              },
+      child: _LeftBadge(
+        left: left,
+        child: Container(
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(
+            color: const Color(0xFF241A78),
+            borderRadius: BorderRadius.circular(R.m),
+            border: Border.all(color: C.sun500, width: 4),
+            boxShadow: const [btnDrop, BoxShadow(color: Color(0xFF14104A), offset: Offset(0, 5))],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(R.m - 4),
+            // Santa from the duel, on the sky of its icon, head and shoulders,
+            // turned to face the other way.
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2D2376), Color(0xFF6F5F84)]),
+              ),
+              child: LayoutBuilder(
+                builder: (_, box) {
+                  final s = box.maxWidth, w = s * _santaScale, h = w / _santaAspect;
+                  return Stack(clipBehavior: Clip.none, children: [
+                    Positioned(
+                      // His face (half across the picture, 40% down) in the
+                      // middle, a little low.
+                      left: s * .5 - w * .5,
+                      top: s * .56 - h * .4,
+                      width: w,
+                      height: h,
+                      // Decoded small: the button is a fraction of its size.
+                      child: Transform.flip(flipX: true, child: const Image(image: ResizeImage(AssetImage('assets/Christmas/Christmas_Event_Santa.png'), width: 320))),
+                    ),
+                  ]);
+                },
+              ),
             ),
           ),
         ),
@@ -1632,8 +1625,11 @@ class _SantaButton extends StatelessWidget {
 
 /// The tree event's button, over the shop's and in its manner.
 class _TreesButton extends StatelessWidget {
-  const _TreesButton({required this.onTap});
+  const _TreesButton({required this.left, required this.onTap});
   final VoidCallback onTap;
+
+  /// The hills still bare of a tree (see [_LeftBadge]).
+  final int left;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -1641,17 +1637,54 @@ class _TreesButton extends StatelessWidget {
     label: tr('event_spiral'),
     child: GestureDetector(
       onTap: onTap,
-      child: Container(
-        width: 64,
-        height: 64,
-        decoration: BoxDecoration(
-          color: C.mint700,
-          borderRadius: BorderRadius.circular(R.m),
-          border: Border.all(color: C.sun500, width: 4),
-          boxShadow: const [BoxShadow(color: Color(0xFF14664A), offset: Offset(0, 5))],
+      child: _LeftBadge(
+        left: left,
+        child: Container(
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(
+            color: C.mint700,
+            borderRadius: BorderRadius.circular(R.m),
+            border: Border.all(color: C.sun500, width: 4),
+            boxShadow: const [btnDrop, BoxShadow(color: Color(0xFF14664A), offset: Offset(0, 5))],
+          ),
+          child: const Icon(LucideIcons.treePine, size: 32, color: C.sun300),
         ),
-        child: const Icon(LucideIcons.treePine, size: 32, color: C.sun300),
       ),
     ),
+  );
+}
+
+/// An event button ([child]) with how much of the event is [left] to do on
+/// its top right corner, as the shop's star sits on its: none once all is
+/// done.
+class _LeftBadge extends StatelessWidget {
+  const _LeftBadge({required this.left, required this.child});
+  final int left;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      child,
+      if (left > 0)
+        Positioned(
+          right: -6,
+          top: -6,
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 24),
+            height: 24,
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: C.sun500,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white, width: 2),
+            ),
+            child: Text('$left', style: display(13, color: C.night800, height: 1)),
+          ),
+        ),
+    ],
   );
 }

@@ -19,6 +19,11 @@ const storeShots = kDebugMode && false;
 /// it on.
 const bareWindow = kDebugMode && false;
 
+/// A build without the four buttons over "play" on the home screen (the
+/// trees, the shop, Santa's duel, the advent calendar), in any build mode:
+/// `--dart-define=NO_HOME_ICONS=true`.
+const noHomeIcons = bool.fromEnvironment('NO_HOME_ICONS');
+
 /// For testing tutorials: set to true to make every launch the first one, the
 /// tutorials all showing again (the stored "seen" marks are cleared at start).
 /// Debug builds only: a release never has it, whatever this says.

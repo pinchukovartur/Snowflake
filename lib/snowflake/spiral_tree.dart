@@ -42,6 +42,11 @@ const treeHills = <TreeHill>[
 /// A topper's height, as a share of the tree's size (its base's diameter).
 const spiralTopperShare = .24;
 
+/// How far the topper leans back with the tree as the tree is seen from
+/// higher up (see [_TreePainter]'s pitch), in radians: never further, so
+/// seen from above it is never edge-on.
+const _topperLean = 35 * math.pi / 180;
+
 /// Radius of the top layer, in wedge units (the bottom one's is 1).
 const spiralTopRadius = .15;
 
@@ -265,6 +270,22 @@ class _SpiralTreeViewState extends State<SpiralTreeView> with SingleTickerProvid
   }
 }
 
+/// Seconds the tree takes to rise out of the stack and twist, every layer.
+const spiralBuildSecs = _riseSecs + (spiralLayers - 1) * _stepSecs;
+
+/// How far above level the tree is seen, at rest, in radians.
+const spiralRestPitch = _restPitch;
+
+/// The tree as [SpiralTreeView] draws it, in a box [size] (see
+/// [SpiralTreeView.boxFor]), its base [base] across, [t] seconds into its
+/// rising and twisting (see [spiralBuildSecs]), turned round by [yaw] and
+/// seen [pitch] above level. [image] is its layer (see [spiralLayerImage]),
+/// [deep] its paper's deep colour (see [spiralDeep]), [reach] how far its
+/// paper reaches (see [spiralPaperReach]); [shadow] the colour of its shadow
+/// on the ground. For drawing it off the screen (to share it).
+void paintSpiralTree(Canvas canvas, Size size, {required ui.Image image, required Color deep, required double reach, required double base, required double t, double yaw = 0, double pitch = _restPitch, String? topper, Color shadow = const Color(0x33000000)}) =>
+    _TreePainter.paintTree(canvas, size, image: image, deep: deep, reach: reach, base: base, t: t, yaw: yaw, pitch: pitch, topper: topper, shadow: shadow);
+
 class _TreePainter extends CustomPainter {
   _TreePainter(this.state, Listenable frame) : super(repaint: frame);
   final _SpiralTreeViewState state;
@@ -296,12 +317,17 @@ class _TreePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final st = state, base = st.widget.size, t = st._t;
+    final st = state;
+    paintTree(canvas, size, image: st._image!, deep: st._deep, reach: st._reach, base: st.widget.size, t: st._t, yaw: st._yaw, pitch: st._pitch, topper: st.widget.topper, shadow: st.widget.shadow);
+  }
+
+  /// See [paintSpiralTree].
+  static void paintTree(Canvas canvas, Size size, {required ui.Image image, required Color deep, required double reach, required double base, required double t, required double yaw, required double pitch, required String? topper, required Color shadow}) {
     final rise = Curves.easeInOutCubic.transform((t / _riseSecs).clamp(0.0, 1.0));
     final twist = ((t - _riseSecs) / _stepSecs).clamp(0.0, spiralLayers - 1.0);
     // From straight above (as on the board) down to the tilt chosen.
-    final pitch = ui.lerpDouble(math.pi / 2, st._pitch, rise)!;
-    final tilt = math.pi / 2 - pitch;
+    final seen = ui.lerpDouble(math.pi / 2, pitch, rise)!;
+    final tilt = math.pi / 2 - seen;
     final height = base * _height * rise;
     // The tree's middle where the box's is, once raised.
     final centre = Offset(size.width / 2, size.height / 2 + _drop(height, tilt));
@@ -316,8 +342,8 @@ class _TreePainter extends CustomPainter {
       ..translateByDouble(0, 0, -base * .04, 1);
     canvas.save();
     canvas.transform(ground.storage);
-    canvas.drawCircle(Offset.zero, base * .52 * st._reach, Paint()
-      ..color = st.widget.shadow
+    canvas.drawCircle(Offset.zero, base * .52 * reach, Paint()
+      ..color = shadow
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, base * .05));
     canvas.restore();
 
@@ -331,12 +357,11 @@ class _TreePainter extends CustomPainter {
             ..rotateX(tilt)
             ..translateByDouble(0, 0, z, 1),
           Offset.zero);
+    // The paper's edge: the deep colour, darker still.
+    final edge = ColorFilter.mode(Color.lerp(deep, const Color(0xFF000000), .3)!.withValues(alpha: .7), BlendMode.srcATop);
     // The stick up the middle, a piece at a time between the layers: each
     // piece over the layer under it, under the one over it; the paper's
     // deep colour, darker.
-    final deep = st._deep;
-    // The paper's edge: the deep colour, darker still.
-    final edge = ColorFilter.mode(Color.lerp(deep, const Color(0xFF000000), .3)!.withValues(alpha: .7), BlendMode.srcATop);
     final wood = Paint()
       ..color = Color.lerp(deep, const Color(0xFF000000), .25)!
       ..strokeWidth = base * .02;
@@ -352,32 +377,31 @@ class _TreePainter extends CustomPainter {
 
     stick(-base * .04, zOf(0));
     for (var k = 0; k < spiralLayers; k++) {
-      final img = st._image!;
       // Shrinking evenly with the height, so the tree's sides run straight
       // however the gaps close up.
       final r = base / 2 * (1 - (1 - spiralTopRadius) * _rungs[k]);
       final z = zOf(k);
-      final turn = st._yaw + _layerTurn(k, twist);
+      final turn = yaw + _layerTurn(k, twist);
       Matrix4 at(double lift) => Matrix4.identity()
         ..translateByDouble(centre.dx, centre.dy, 0, 1)
         ..multiply(persp)
         ..rotateX(tilt)
         ..translateByDouble(0, 0, z + lift, 1)
         ..rotateZ(turn);
-      final src = Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble());
+      final src = Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
       final dst = Rect.fromCircle(center: Offset.zero, radius: r);
       // Lower layers lie in the shade of those over them.
       final shade = (spiralLayers - 1 - k) / (spiralLayers - 1) * _shadeMax * rise;
       // The paper's thickness: the layer again, darker, just under it.
       canvas.save();
       canvas.transform(at(-base * .006).storage);
-      canvas.drawImageRect(img, src, dst, Paint()
+      canvas.drawImageRect(image, src, dst, Paint()
         ..filterQuality = FilterQuality.medium
         ..colorFilter = edge);
       canvas.restore();
       canvas.save();
       canvas.transform(at(0).storage);
-      canvas.drawImageRect(img, src, dst, Paint()
+      canvas.drawImageRect(image, src, dst, Paint()
         ..filterQuality = FilterQuality.medium
         ..colorFilter = ColorFilter.mode(deep.withValues(alpha: shade), BlendMode.srcATop));
       canvas.restore();
@@ -385,8 +409,20 @@ class _TreePainter extends CustomPainter {
         stick(z, zOf(k + 1));
       } else {
         stick(z, z + base * .07, top: true);
-        final topper = st.widget.topper;
-        if (topper != null) paintTopper(canvas, topper, axis(z + base * .05), base * spiralTopperShare);
+        if (topper != null) {
+          // A card on top of the tree, always facing the viewer: leaning
+          // with the tree as it is seen from higher up, but only so far
+          // (see [_topperLean]).
+          final foot = axis(z + base * .05);
+          canvas.save();
+          canvas.transform((Matrix4.identity()
+                ..translateByDouble(foot.dx, foot.dy, 0, 1)
+                ..multiply(persp)
+                ..rotateX(-math.min(seen, _topperLean)))
+              .storage);
+          paintTopper(canvas, topper, Offset.zero, base * spiralTopperShare);
+          canvas.restore();
+        }
       }
     }
   }
@@ -396,23 +432,23 @@ class _TreePainter extends CustomPainter {
 }
 
 /// How many of the layers under the top one show on the cut board, behind
-/// it (see [drawSpiralBehind]); those further down are lost in the haze.
+/// it (see [drawSpiralBehind]); those further down are lost from view.
 const spiralBehind = 4;
 
 /// The layers under the top one on the cut board, behind its wedge: the
-/// same wedge (cut the same way) again and again, each a step further up and
-/// further lost in the haze of the board's [haze] colour. [wedge] draws the
-/// wedge as the board does, at the origin; [s] is its radius in px.
-void drawSpiralBehind(Canvas canvas, double s, Color haze, void Function() wedge) {
+/// same wedge (cut the same way) again and again, each a step further up,
+/// darker and fainter, the board's backdrop showing through. [wedge] draws
+/// the wedge as the board does, at the origin; [s] is its radius in px.
+void drawSpiralBehind(Canvas canvas, double s, void Function() wedge) {
   for (var i = spiralBehind; i >= 1; i--) {
     canvas.save();
     canvas.translate(0, -i * s * .045);
-    canvas.saveLayer(null, Paint());
+    canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, 1 - .15 * i));
     wedge();
-    // The haze over this layer's paper only, not through its holes.
+    // In the top one's shade: over this layer's paper only, not its holes.
     canvas.drawPaint(Paint()
       ..blendMode = BlendMode.srcATop
-      ..color = haze.withValues(alpha: .5 + .1 * i));
+      ..color = Color.fromRGBO(0, 0, 0, .12 + .04 * i));
     canvas.restore();
     canvas.restore();
   }

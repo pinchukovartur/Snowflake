@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,13 +9,16 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../l10n.dart';
 import '../app_state.dart';
+import '../season.dart';
 import '../snowflake/cut_board.dart';
 import '../snowflake/detach.dart';
 import '../snowflake/geometry.dart';
+import '../snowflake/share_flake.dart';
 import '../snowflake/snowflake_view.dart';
 import '../snowflake/spiral_tree.dart';
 import '../sound.dart';
 import '../theme/tokens.dart';
+import 'trees_screen.dart' show hillCrest, hillFoot, treesTitleFade;
 import '../widgets/design_scale.dart';
 import '../widgets/ds.dart';
 import '../widgets/event_title.dart';
@@ -749,472 +753,484 @@ class CutScreenState extends State<CutScreen> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
     final bubble = _tutorialPause ? _pauseBubble : _tutorialBubble;
-    return ColoredBox(
-      color: C.surfaceTable,
-      child: Column(
-        children: [
-          // Night strip behind the status bar.
-          Container(height: pad.top, color: C.night800),
-          // The board runs up under the top row to just below the home button,
-          // so a cut can start that high; the row's own controls (and the
-          // event panel) sit over it and keep their touches.
-          Expanded(
-            child: Stack(
-              children: [
-                // No input while an event's intro plays, but for the way out of it.
-                Positioned.fill(
-                  top: _boardTop,
-                  child: ValueListenableBuilder(
-                    valueListenable: _frame,
-                    builder: (_, _, _) => AbsorbPointer(
-                      absorbing: _introRunning,
-                      child: LayoutBuilder(
-                        builder: (_, c) {
-                          // The wedge sits midway between the top row and the tool row, with
-                          // at least 12 clear above and below, as big as that room allows, short
-                          // of the screen's width for the wider (four-fold) wedge less 16 a side:
-                          // the same size whichever way the paper is folded.
-                          final topRowFoot = _topRowFoot(c.maxWidth);
-                          final widest = (c.maxWidth - 32) / (2 * math.sin(wedgeHalfAngle(4)) * 0.94);
-                          // 95% of that, for a little air round it.
-                          final h = .95 * math.min(widest, (c.maxHeight - topRowFoot - _toolsH - 24) / 0.94);
-                          final apexY = (topRowFoot + c.maxHeight - _toolsH) / 2 + 0.47 * h;
-                          return SizedBox.fromSize(
-                            size: c.biggest,
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                // Under the board, so the board's fold edges show over the event's
-                                // wedge as it lands, before the board's own paper comes back.
-                                if (_intro != null && _intro!.value < 1)
+    return Stack(
+      children: [
+        // The view out of the window this season (see [outsideView]),
+        // blurred, behind the board.
+        Positioned.fill(
+          child: RepaintBoundary(
+            child: ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10, tileMode: TileMode.clamp),
+              child: Image.asset(outsideView, fit: BoxFit.cover),
+            ),
+          ),
+        ),
+        Column(
+          children: [
+            // Room for the status bar, the view showing on under it.
+            SizedBox(height: pad.top),
+            // The board runs up under the top row to just below the home button,
+            // so a cut can start that high; the row's own controls (and the
+            // event panel) sit over it and keep their touches.
+            Expanded(
+              child: Stack(
+                children: [
+                  // No input while an event's intro plays, but for the way out of it.
+                  Positioned.fill(
+                    top: _boardTop,
+                    child: ValueListenableBuilder(
+                      valueListenable: _frame,
+                      builder: (_, _, _) => AbsorbPointer(
+                        absorbing: _introRunning,
+                        child: LayoutBuilder(
+                          builder: (_, c) {
+                            // The wedge sits midway between the top row and the tool row, with
+                            // at least 12 clear above and below, as big as that room allows, short
+                            // of the screen's width for the wider (four-fold) wedge less 16 a side:
+                            // the same size whichever way the paper is folded.
+                            final topRowFoot = _topRowFoot(c.maxWidth);
+                            final widest = (c.maxWidth - 32) / (2 * math.sin(wedgeHalfAngle(4)) * 0.94);
+                            // 95% of that, for a little air round it.
+                            final h = .95 * math.min(widest, (c.maxHeight - topRowFoot - _toolsH - 24) / 0.94);
+                            final apexY = (topRowFoot + c.maxHeight - _toolsH) / 2 + 0.47 * h;
+                            return SizedBox.fromSize(
+                              size: c.biggest,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  // Under the board, so the board's fold edges show over the event's
+                                  // wedge as it lands, before the board's own paper comes back.
+                                  if (_intro != null && _intro!.value < 1)
+                                    Positioned.fill(
+                                      child: IgnorePointer(
+                                        child: _introLayer(c.maxWidth, (c.maxHeight + _boardTop) / 2 - _boardTop, Offset(c.maxWidth / 2, apexY), h * 0.94),
+                                      ),
+                                    ),
                                   Positioned.fill(
-                                    child: IgnorePointer(
-                                      child: _introLayer(c.maxWidth, (c.maxHeight + _boardTop) / 2 - _boardTop, Offset(c.maxWidth / 2, apexY), h * 0.94),
+                                    // Only its fold edges under the intro, fading in as the event's wedge
+                                    // lands; its paper waits until that wedge has lost its cuts (it would
+                                    // show white through them).
+                                    child: Opacity(
+                                      opacity: _edgesShown,
+                                      child: CutBoard(
+                                        key: ValueKey(_boardKey),
+                                        paperOpacity: _paperShown,
+                                        stack: _spiralOn,
+                                        hintCuts: _eventOn && !_spiralOn ? snowflakePresets[_s._event!.flake.preset] ?? const [] : const [],
+                                        hintOpacity: _hintOpacity,
+                                        height: h,
+                                        topInset: topRowFoot,
+                                        bottomInset: _toolsH,
+                                        // Cuts may start well off the paper, so a slit can run in from outside.
+                                        touchMargin: 120,
+                                        folds: _folds,
+                                        cuts: _cuts,
+                                        fallen: _fallen,
+                                        tool: _tool,
+                                        stencilCut: _stencilCut,
+                                        stencilReset: _stencilReset,
+                                        stencilPlace: _s.stencilPlace,
+                                        onStencilPlace: (p) => _s.stencilPlace = p,
+                                        color: _paper.color,
+                                        pattern: _paper.pattern,
+                                        onCut: _addCut,
+                                        // Until the first touch on the board since launch, a phantom
+                                        // stroke shows how to cut.
+                                        demo: !widget.game.cutDemoTouched && _tool == 'free' && !_eventOn && !_paperOpen && !_tutorialPointing,
+                                      // Still under the paper dialog: no shimmer ticking unseen.
+                                      shimmer: !_paperOpen,
+                                        onTouch: () {
+                                          if (!widget.game.cutDemoTouched) setState(() => widget.game.cutDemoTouched = true);
+                                        },
+                                      ),
                                     ),
                                   ),
-                                Positioned.fill(
-                                  // Only its fold edges under the intro, fading in as the event's wedge
-                                  // lands; its paper waits until that wedge has lost its cuts (it would
-                                  // show white through them).
-                                  child: Opacity(
-                                    opacity: _edgesShown,
-                                    child: CutBoard(
-                                      key: ValueKey(_boardKey),
-                                      paperOpacity: _paperShown,
-                                      stack: _spiralOn,
-                                      hintCuts: _eventOn && !_spiralOn ? snowflakePresets[_s._event!.flake.preset] ?? const [] : const [],
-                                      hintOpacity: _hintOpacity,
-                                      height: h,
-                                      topInset: topRowFoot,
-                                      bottomInset: _toolsH,
-                                      // Cuts may start well off the paper, so a slit can run in from outside.
-                                      touchMargin: 120,
-                                      folds: _folds,
-                                      cuts: _cuts,
-                                      fallen: _fallen,
-                                      tool: _tool,
-                                      stencilCut: _stencilCut,
-                                      stencilReset: _stencilReset,
-                                      stencilPlace: _s.stencilPlace,
-                                      onStencilPlace: (p) => _s.stencilPlace = p,
-                                      color: _paper.color,
-                                      pattern: _paper.pattern,
-                                      onCut: _addCut,
-                                      // Until the first touch on the board since launch, a phantom
-                                      // stroke shows how to cut.
-                                      demo: !widget.game.cutDemoTouched && _tool == 'free' && !_eventOn && !_paperOpen && !_tutorialPointing,
-                                    // Still under the paper dialog: no shimmer ticking unseen.
-                                    shimmer: !_paperOpen,
-                                      onTouch: () {
-                                        if (!widget.game.cutDemoTouched) setState(() => widget.game.cutDemoTouched = true);
+                                  // For testing (see [detachReadout]): how the cut that made the
+                                  // paper as it is weighed its pieces, at the bottom left; none
+                                  // once a step is undone past it.
+                                  if (detachReadout && identical(lastWeighing?.cuts, _cuts))
+                                    Positioned(
+                                      left: 16,
+                                      bottom: _toolsH + 8,
+                                      child: IgnorePointer(child: _WeighingReadout(lastWeighing!)),
+                                    ),
+                                  // With a stencil out: the scissors that cut it, at the right, and
+                                  // left of them (level with their middle) the stencil set back.
+                                  if (_tool != 'free' && !_paperOpen) ...[
+                                    Positioned(
+                                      right: 16,
+                                      bottom: _toolsH - 8,
+                                      child: RoundBtn(LucideIcons.scissorsLineDashed, label: tr('cut'), variant: Variant.soft, size: BtnSize.l, onTap: () => setState(() => _stencilCut++)),
+                                    ),
+                                    Positioned(
+                                      right: 16 + 72 + 8,
+                                      bottom: _toolsH - 8 + (72 + 6 - 44 - 4) / 2,
+                                      child: RoundBtn(LucideIcons.rotateCcw, label: tr('reset_stencil'), variant: Variant.soft, size: BtnSize.s, onTap: () => setState(() => _stencilReset++)),
+                                    ),
+                                  ],
+                                  // The stencil list, when open: a two-column grid left of the
+                                  // stencils button, level with the tools.
+                                  if (_tool != 'free' && !_paperOpen && _stencilsOpen)
+                                    Positioned(
+                                      // Just left of the stencils button (the tool row is centred), but
+                                      // never off the screen's edge.
+                                      left: math.max(8, c.maxWidth / 2 - 66 - _toolsGap(c.maxWidth) - 9 - _stencilsListW),
+                                      bottom: 12,
+                                      width: _stencilsListW,
+                                      height: _stencilsListH,
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: C.paper,
+                                          borderRadius: BorderRadius.circular(26),
+                                          boxShadow: const [BoxShadow(color: C.snow300, offset: Offset(0, 4))],
+                                        ),
+                                        clipBehavior: Clip.antiAlias,
+                                        // Two to a row; each seasonal group together on its own ground (see [_stencilGroups]).
+                                        child: SingleChildScrollView(
+                                          padding: const EdgeInsets.all(_stencilsPad),
+                                          child: Column(children: [
+                                            for (final (i, group) in [
+                                              [for (final t in _stencils) if (!_stencilsOff.contains(t.$1) && !_stencilGroups.any((g) => g.$1.contains(t.$1)) && ((!_tutorial && !storeShots) || widget.game.unlocked(t.$1))) t],
+                                              // Those still to be bought too, locked (see [GameState.unlocked]),
+                                              // after the rest of their group; not in the tutorial, where there
+                                              // is nothing to buy yet.
+                                              for (final (ids, _) in _stencilGroups) [
+                                                for (final t in _stencils) if (ids.contains(t.$1) && !_stencilsOff.contains(t.$1) && widget.game.unlocked(t.$1)) t,
+                                                if (!_tutorial && !storeShots)
+                                                  for (final t in _stencils) if (ids.contains(t.$1) && !_stencilsOff.contains(t.$1) && !widget.game.unlocked(t.$1)) t,
+                                              ],
+                                            ].indexed)
+                                              if (group.isNotEmpty)
+                                                Container(
+                                                  margin: EdgeInsets.only(top: i > 0 ? 2 : 0),
+                                                  decoration: i > 0 ? BoxDecoration(color: _stencilGroups[i - 1].$2, borderRadius: BorderRadius.circular(22)) : null,
+                                                  child: Column(children: [
+                                                    for (var r = 0; r * 2 < group.length; r++)
+                                                      Padding(
+                                                        padding: EdgeInsets.only(top: r > 0 ? 2 : 0),
+                                                        child: Row(children: [
+                                                          for (final (id, icon, label) in group.skip(r * 2).take(2))
+                                                            SizedBox.square(
+                                                              dimension: 44,
+                                                              // Just the 44 circle in the layout: the button's
+                                                              // lip room (flat here anyway) hangs below it.
+                                                              child: OverflowBox(
+                                                                alignment: Alignment.topCenter,
+                                                                maxHeight: 48,
+                                                                child: Locked(
+                                                                  locked: !widget.game.unlocked(id),
+                                                                  lockSize: 21.6,
+                                                                  advent: adventOnly(id),
+                                                                  child: RoundBtn(
+                                                                  icon,
+                                                                  label: tr(label),
+                                                                  size: BtnSize.s,
+                                                                  // The cells are only 2 apart: no room for a bigger tap zone.
+                                                                  hitSlop: false,
+                                                                  // Flat and full size even when picked: the colour
+                                                                  // alone marks it, inside its cell.
+                                                                  variant: _tool == id
+                                                                      ? Variant.secondary
+                                                                      : i > 0
+                                                                          ? Variant.clear
+                                                                          : Variant.light,
+                                                                  flat: true,
+                                                                  // A locked one opens the shop, to be bought there.
+                                                                  onTap: widget.game.unlocked(id) ? () => _pickStencil(id) : () => _openWhereToGet(id),
+                                                                ),
+                                                                ),
+                                                              ),
+                                                            ),
+                                                        ]),
+                                                      ),
+                                                  ]),
+                                                ),
+                                          ]),
+                                        ),
+                                      ),
+                                    ),
+                                  // Tools float over the board's foot, so nothing hides the paper
+                                  // between them and the action row.
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 12,
+                                    child: Builder(
+                                      builder: (_) {
+                                        // The paper dialog takes over: neither cutting tool shows as on meanwhile.
+                                        final stencilOn = _tool != 'free' && !_paperOpen;
+                                        final scissorsOn = _tool == 'free' && !_paperOpen;
+                                        final (_, stencilIcon, _) = _stencils.firstWhere((t) => t.$1 == _s.stencil);
+                                        // Centred: stencils, scissors in the middle, paper.
+                                        return Row(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            // Shows the last stencil; opens the list of all of them. The
+                                            // tutorial's arrow, when it points here, hangs above it.
+                                            Stack(
+                                              clipBehavior: Clip.none,
+                                              alignment: Alignment.center,
+                                              children: [
+                                                RoundBtn(
+                                                  stencilIcon,
+                                                  label: tr('stencils'),
+                                                  size: BtnSize.s,
+                                                  variant: stencilOn || _stencilsOpen ? Variant.secondary : Variant.light,
+                                                  active: stencilOn,
+                                                  disabled: _tutorialCut,
+                                                  fadeTime: _toolFade,
+                                                  // From the scissors it takes out the last stencil (a star at
+                                                  // first) along with the list; after that it only opens and
+                                                  // closes the list.
+                                                  onTap: () => setState(() {
+                                                    if (_tool != 'free') {
+                                                      _stencilsOpen = !_stencilsOpen;
+                                                    } else {
+                                                      _tool = _s.stencil;
+                                                      _stencilsOpen = true;
+                                                    }
+                                                  }),
+                                                ),
+                                                if (_tutorialStencilArrow && !_tutorialPause) const Positioned(bottom: 64, child: IgnorePointer(child: TutorialArrow())),
+                                              ],
+                                            ),
+                                            SizedBox(width: _toolsGap(c.maxWidth)),
+                                            RoundBtn(
+                                              LucideIcons.scissors,
+                                              label: tr('scissors'),
+                                              size: BtnSize.s,
+                                              variant: scissorsOn ? Variant.secondary : Variant.light,
+                                              active: scissorsOn,
+                                              // Not to be gone back to with a stencil out in the tutorial's
+                                              // step 2. Under its arrows they are the tool in hand, so stay
+                                              // as they are: a tap on them then changes nothing.
+                                              disabled: _tutorialStencil,
+                                              fadeTime: _toolFade,
+                                              onTap: () => setState(() {
+                                                _tool = 'free';
+                                                _stencilsOpen = false;
+                                              }),
+                                            ),
+                                            SizedBox(width: _toolsGap(c.maxWidth)),
+                                            // The tutorial's arrow, when it points here, hangs above it.
+                                            Stack(
+                                              clipBehavior: Clip.none,
+                                              alignment: Alignment.center,
+                                              children: [
+                                                RoundBtn(
+                                                  LucideIcons.palette,
+                                                  label: tr('paper'),
+                                                  size: BtnSize.s,
+                                                  variant: _paperOpen ? Variant.secondary : Variant.light,
+                                                  active: _paperOpen,
+                                                  disabled: _tutorialCut || _tutorialStencilStep,
+                                                  fadeTime: _toolFade,
+                                                  onTap: _openPaper,
+                                                ),
+                                                if (_tutorialPaper && !_paperOpen && !_tutorialPause) const Positioned(bottom: 64, child: IgnorePointer(child: TutorialArrow())),
+                                              ],
+                                            ),
+                                          ],
+                                        );
                                       },
                                     ),
                                   ),
-                                ),
-                                // For testing (see [detachReadout]): how the cut that made the
-                                // paper as it is weighed its pieces, at the bottom left; none
-                                // once a step is undone past it.
-                                if (detachReadout && identical(lastWeighing?.cuts, _cuts))
-                                  Positioned(
-                                    left: 16,
-                                    bottom: _toolsH + 8,
-                                    child: IgnorePointer(child: _WeighingReadout(lastWeighing!)),
-                                  ),
-                                // With a stencil out: the scissors that cut it, at the right, and
-                                // left of them (level with their middle) the stencil set back.
-                                if (_tool != 'free' && !_paperOpen) ...[
-                                  Positioned(
-                                    right: 16,
-                                    bottom: _toolsH - 8,
-                                    child: RoundBtn(LucideIcons.scissorsLineDashed, label: tr('cut'), variant: Variant.soft, size: BtnSize.l, onTap: () => setState(() => _stencilCut++)),
-                                  ),
-                                  Positioned(
-                                    right: 16 + 72 + 8,
-                                    bottom: _toolsH - 8 + (72 + 6 - 44 - 4) / 2,
-                                    child: RoundBtn(LucideIcons.rotateCcw, label: tr('reset_stencil'), variant: Variant.soft, size: BtnSize.s, onTap: () => setState(() => _stencilReset++)),
-                                  ),
                                 ],
-                                // The stencil list, when open: a two-column grid left of the
-                                // stencils button, level with the tools.
-                                if (_tool != 'free' && !_paperOpen && _stencilsOpen)
-                                  Positioned(
-                                    // Just left of the stencils button (the tool row is centred), but
-                                    // never off the screen's edge.
-                                    left: math.max(8, c.maxWidth / 2 - 66 - _toolsGap(c.maxWidth) - 9 - _stencilsListW),
-                                    bottom: 12,
-                                    width: _stencilsListW,
-                                    height: _stencilsListH,
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        color: C.paper,
-                                        borderRadius: BorderRadius.circular(26),
-                                        boxShadow: const [BoxShadow(color: C.snow300, offset: Offset(0, 4))],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Over the board while the event's flake comes in: a tap skips ahead.
+                  if (_introArriving) Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _skipIntro)),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(screenPad, 12, _eventRight(MediaQuery.sizeOf(context).width), 0),
+                    // The first launch: in place of home and the events, what to do.
+                    // Lets touches through to the board beneath.
+                    child: _tutorial
+                        ? IgnorePointer(
+                            child: bubble != null
+                                ? TutorialBubble(tr(bubble))
+                                // Still the row's full width: the board's own width is taken from it.
+                                : const SizedBox(width: double.infinity),
+                          )
+                        : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Home, and below it this flake's folds and cut count.
+                        Expanded(
+                          child: AbsorbPointer(
+                            absorbing: _introRunning,
+                            // Only as tall as it needs: below it the board keeps its touches.
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Btn(tr('home'), icon: LucideIcons.house, variant: Variant.orange, size: BtnSize.l, fontSize: 26, padX: 12, block: true, snow: true, onTap: widget.onHome),
+                                const SizedBox(height: 12),
+                                // Folds and cuts of this flake, each under its mark, centred
+                                // under the home button. Repeating an event's flake, its folds
+                                // are the flake's own, not to change: the cuts alone, in the
+                                // middle.
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    if (!_eventOn) ...[
+                                      Column(
+                                        children: [
+                                          // Lets touches through to the board beneath.
+                                          IgnorePointer(child: Icon(_foldsIcon, size: 18, color: Colors.white, shadows: drop(2))),
+                                          const SizedBox(height: 4),
+                                          Segmented<int>(options: const [SegOption(4, '4'), SegOption(6, '6')], value: _folds, onChanged: _tutorialLocks ? null : _refold, fontSize: 14),
+                                        ],
                                       ),
-                                      clipBehavior: Clip.antiAlias,
-                                      // Two to a row; each seasonal group together on its own ground (see [_stencilGroups]).
-                                      child: SingleChildScrollView(
-                                        padding: const EdgeInsets.all(_stencilsPad),
-                                        child: Column(children: [
-                                          for (final (i, group) in [
-                                            [for (final t in _stencils) if (!_stencilsOff.contains(t.$1) && !_stencilGroups.any((g) => g.$1.contains(t.$1)) && ((!_tutorial && !storeShots) || widget.game.unlocked(t.$1))) t],
-                                            // Those still to be bought too, locked (see [GameState.unlocked]),
-                                            // after the rest of their group; not in the tutorial, where there
-                                            // is nothing to buy yet.
-                                            for (final (ids, _) in _stencilGroups) [
-                                              for (final t in _stencils) if (ids.contains(t.$1) && !_stencilsOff.contains(t.$1) && widget.game.unlocked(t.$1)) t,
-                                              if (!_tutorial && !storeShots)
-                                                for (final t in _stencils) if (ids.contains(t.$1) && !_stencilsOff.contains(t.$1) && !widget.game.unlocked(t.$1)) t,
-                                            ],
-                                          ].indexed)
-                                            if (group.isNotEmpty)
-                                              Container(
-                                                margin: EdgeInsets.only(top: i > 0 ? 2 : 0),
-                                                decoration: i > 0 ? BoxDecoration(color: _stencilGroups[i - 1].$2, borderRadius: BorderRadius.circular(22)) : null,
-                                                child: Column(children: [
-                                                  for (var r = 0; r * 2 < group.length; r++)
-                                                    Padding(
-                                                      padding: EdgeInsets.only(top: r > 0 ? 2 : 0),
-                                                      child: Row(children: [
-                                                        for (final (id, icon, label) in group.skip(r * 2).take(2))
-                                                          SizedBox.square(
-                                                            dimension: 44,
-                                                            // Just the 44 circle in the layout: the button's
-                                                            // lip room (flat here anyway) hangs below it.
-                                                            child: OverflowBox(
-                                                              alignment: Alignment.topCenter,
-                                                              maxHeight: 48,
-                                                              child: Locked(
-                                                                locked: !widget.game.unlocked(id),
-                                                                lockSize: 21.6,
-                                                                advent: adventOnly(id),
-                                                                child: RoundBtn(
-                                                                icon,
-                                                                label: tr(label),
-                                                                size: BtnSize.s,
-                                                                // The cells are only 2 apart: no room for a bigger tap zone.
-                                                                hitSlop: false,
-                                                                // Flat and full size even when picked: the colour
-                                                                // alone marks it, inside its cell.
-                                                                variant: _tool == id
-                                                                    ? Variant.secondary
-                                                                    : i > 0
-                                                                        ? Variant.clear
-                                                                        : Variant.light,
-                                                                flat: true,
-                                                                // A locked one opens the shop, to be bought there.
-                                                                onTap: widget.game.unlocked(id) ? () => _pickStencil(id) : () => _openWhereToGet(id),
-                                                              ),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                      ]),
-                                                    ),
-                                                ]),
+                                      const SizedBox(width: 14),
+                                    ],
+                                    // Lets touches through to the board. Fixed width, so the
+                                    // scissors stay put however many digits the count has.
+                                    IgnorePointer(
+                                      child: SizedBox(
+                                        width: 40,
+                                        child: Column(
+                                          children: [
+                                            Icon(LucideIcons.scissors, size: 18, color: Colors.white, shadows: drop(2)),
+                                            const SizedBox(height: 4),
+                                            SizedBox(
+                                              height: 52,
+                                              child: Center(
+                                                child: _Bounce(
+                                                  value: _cuts.length,
+                                                  child: Text(
+                                                    '${_cuts.length}',
+                                                    style: display(15, weight: FontWeight.w700, color: Colors.white, shadows: drop(2)),
+                                                  ),
+                                                ),
                                               ),
-                                        ]),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                // Tools float over the board's foot, so nothing hides the paper
-                                // between them and the action row.
-                                Positioned(
-                                  left: 0,
-                                  right: 0,
-                                  bottom: 12,
-                                  child: Builder(
-                                    builder: (_) {
-                                      // The paper dialog takes over: neither cutting tool shows as on meanwhile.
-                                      final stencilOn = _tool != 'free' && !_paperOpen;
-                                      final scissorsOn = _tool == 'free' && !_paperOpen;
-                                      final (_, stencilIcon, _) = _stencils.firstWhere((t) => t.$1 == _s.stencil);
-                                      // Centred: stencils, scissors in the middle, paper.
-                                      return Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          // Shows the last stencil; opens the list of all of them. The
-                                          // tutorial's arrow, when it points here, hangs above it.
-                                          Stack(
-                                            clipBehavior: Clip.none,
-                                            alignment: Alignment.center,
-                                            children: [
-                                              RoundBtn(
-                                                stencilIcon,
-                                                label: tr('stencils'),
-                                                size: BtnSize.s,
-                                                variant: stencilOn || _stencilsOpen ? Variant.secondary : Variant.light,
-                                                active: stencilOn,
-                                                disabled: _tutorialCut,
-                                                fadeTime: _toolFade,
-                                                // From the scissors it takes out the last stencil (a star at
-                                                // first) along with the list; after that it only opens and
-                                                // closes the list.
-                                                onTap: () => setState(() {
-                                                  if (_tool != 'free') {
-                                                    _stencilsOpen = !_stencilsOpen;
-                                                  } else {
-                                                    _tool = _s.stencil;
-                                                    _stencilsOpen = true;
-                                                  }
-                                                }),
-                                              ),
-                                              if (_tutorialStencilArrow && !_tutorialPause) const Positioned(bottom: 64, child: IgnorePointer(child: TutorialArrow())),
-                                            ],
-                                          ),
-                                          SizedBox(width: _toolsGap(c.maxWidth)),
-                                          RoundBtn(
-                                            LucideIcons.scissors,
-                                            label: tr('scissors'),
-                                            size: BtnSize.s,
-                                            variant: scissorsOn ? Variant.secondary : Variant.light,
-                                            active: scissorsOn,
-                                            // Not to be gone back to with a stencil out in the tutorial's
-                                            // step 2. Under its arrows they are the tool in hand, so stay
-                                            // as they are: a tap on them then changes nothing.
-                                            disabled: _tutorialStencil,
-                                            fadeTime: _toolFade,
-                                            onTap: () => setState(() {
-                                              _tool = 'free';
-                                              _stencilsOpen = false;
-                                            }),
-                                          ),
-                                          SizedBox(width: _toolsGap(c.maxWidth)),
-                                          // The tutorial's arrow, when it points here, hangs above it.
-                                          Stack(
-                                            clipBehavior: Clip.none,
-                                            alignment: Alignment.center,
-                                            children: [
-                                              RoundBtn(
-                                                LucideIcons.palette,
-                                                label: tr('paper'),
-                                                size: BtnSize.s,
-                                                variant: _paperOpen ? Variant.secondary : Variant.light,
-                                                active: _paperOpen,
-                                                disabled: _tutorialCut || _tutorialStencilStep,
-                                                fadeTime: _toolFade,
-                                                onTap: _openPaper,
-                                              ),
-                                              if (_tutorialPaper && !_paperOpen && !_tutorialPause) const Positioned(bottom: 64, child: IgnorePointer(child: TutorialArrow())),
-                                            ],
-                                          ),
-                                        ],
-                                      );
-                                    },
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        // During an event its panel gives way, in the same room, to the way
+                        // out of it and, under that, a help, its white face coming back till the
+                        // next can be. The panel stays alive meanwhile, so it picks up where
+                        // it was.
+                        if (_eventOn)
+                          SizedBox(
+                            width: _eventSide(MediaQuery.sizeOf(context).width),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // Out of the event; out of a tree, back to its window.
+                                Btn(tr('back'), icon: LucideIcons.arrowLeft, variant: Variant.light, size: BtnSize.l, padX: 8, block: true, onTap: _leaveEvent),
+                                // Nothing to give away in the spiral tree.
+                                if (!_spiralOn) const SizedBox(height: 12),
+                                if (!_spiralOn) Center(
+                                  child: AnimatedBuilder(
+                                    animation: _cooldown,
+                                    builder: (_, _) => RoundBtn.text(
+                                      '?',
+                                      label: tr('hint'),
+                                      disabled: !_helpReady,
+                                      progress: _cooldown.isAnimating ? _cooldown.value : null,
+                                      onTap: _useHelp,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-                // Over the board while the event's flake comes in: a tap skips ahead.
-                if (_introArriving) Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _skipIntro)),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(screenPad, 12, _eventRight(MediaQuery.sizeOf(context).width), 0),
-                  // The first launch: in place of home and the events, what to do.
-                  // Lets touches through to the board beneath.
-                  child: _tutorial
-                      ? IgnorePointer(
-                          child: bubble != null
-                              ? TutorialBubble(tr(bubble))
-                              // Still the row's full width: the board's own width is taken from it.
-                              : const SizedBox(width: double.infinity),
-                        )
-                      : Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Home, and below it this flake's folds and cut count.
-                      Expanded(
-                        child: AbsorbPointer(
-                          absorbing: _introRunning,
-                          // Only as tall as it needs: below it the board keeps its touches.
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Btn(tr('home'), icon: LucideIcons.house, variant: Variant.orange, size: BtnSize.l, fontSize: 26, padX: 12, block: true, onTap: widget.onHome),
-                              const SizedBox(height: 12),
-                              // Folds and cuts of this flake, each under its mark, centred
-                              // under the home button. Repeating an event's flake, its folds
-                              // are the flake's own, not to change: the cuts alone, in the
-                              // middle.
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  if (!_eventOn) ...[
-                                    Column(
-                                      children: [
-                                        // Lets touches through to the board beneath.
-                                        const IgnorePointer(child: Icon(_foldsIcon, size: 18, color: C.snow700)),
-                                        const SizedBox(height: 4),
-                                        Segmented<int>(options: const [SegOption(4, '4'), SegOption(6, '6')], value: _folds, onChanged: _tutorialLocks ? null : _refold, fontSize: 14),
-                                      ],
-                                    ),
-                                    const SizedBox(width: 14),
-                                  ],
-                                  // Lets touches through to the board. Fixed width, so the
-                                  // scissors stay put however many digits the count has.
-                                  IgnorePointer(
-                                    child: SizedBox(
-                                      width: 40,
-                                      child: Column(
-                                        children: [
-                                          const Icon(LucideIcons.scissors, size: 18, color: C.snow700),
-                                          const SizedBox(height: 4),
-                                          SizedBox(
-                                            height: 52,
-                                            child: Center(
-                                              child: _Bounce(
-                                                value: _cuts.length,
-                                                child: Text(
-                                                  '${_cuts.length}',
-                                                  style: display(15, weight: FontWeight.w700, color: C.night800),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                          ),
+                        Visibility(
+                          visible: !_eventOn,
+                          maintainState: true,
+                          child: _EventPanel(
+                            paused: _eventOn,
+                            side: _eventSide(MediaQuery.sizeOf(context).width),
+                            index: _event,
+                            onStep: (d) => setState(() => _event = (_event + d) % _events.length),
+                            onOpen: _chooseEventFlake,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      // During an event its panel gives way, in the same room, to the way
-                      // out of it and, under that, a help, its white face coming back till the
-                      // next can be. The panel stays alive meanwhile, so it picks up where
-                      // it was.
-                      if (_eventOn)
-                        SizedBox(
-                          width: _eventSide(MediaQuery.sizeOf(context).width),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              // Out of the event; out of a tree, back to its window.
-                              Btn(tr('back'), icon: LucideIcons.arrowLeft, variant: Variant.light, size: BtnSize.l, padX: 8, block: true, onTap: _leaveEvent),
-                              // Nothing to give away in the spiral tree.
-                              if (!_spiralOn) const SizedBox(height: 12),
-                              if (!_spiralOn) Center(
-                                child: AnimatedBuilder(
-                                  animation: _cooldown,
-                                  builder: (_, _) => RoundBtn.text(
-                                    '?',
-                                    label: tr('hint'),
-                                    disabled: !_helpReady,
-                                    progress: _cooldown.isAnimating ? _cooldown.value : null,
-                                    onTap: _useHelp,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      Visibility(
-                        visible: !_eventOn,
-                        maintainState: true,
-                        child: _EventPanel(
-                          paused: _eventOn,
-                          side: _eventSide(MediaQuery.sizeOf(context).width),
-                          index: _event,
-                          onStep: (d) => setState(() => _event = (_event + d) % _events.length),
-                          onOpen: _chooseEventFlake,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // Testing: straight past the tutorial (see [tutorialSkip]), right
-                // of the tool row.
-                if (tutorialSkip && _tutorial)
-                  Positioned(
-                    right: screenPad,
-                    bottom: 12,
-                    // Only the room right of the palette button: a long
-                    // translation («Überspringen») shrinks instead of covering it.
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .22),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Btn(tr('debug_skip'), size: BtnSize.s, variant: Variant.orange, onTap: _skipTutorial),
-                      ),
+                      ],
                     ),
                   ),
-                // Testing: the event's flake cut out perfectly (see [eventCheat]),
-                // right of the tool row.
-                if (eventCheat && _eventOn && !_spiralOn)
-                  Positioned(
-                    right: screenPad,
-                    bottom: 12,
-                    child: RoundBtn(LucideIcons.wandSparkles, label: tr('debug_cheat'), size: BtnSize.s, variant: Variant.orange, onTap: _cheatCut),
-                  ),
-              ],
-            ),
-          ),
-          AbsorbPointer(
-            absorbing: _introRunning,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(24, 0, 24, pad.bottom + 14),
-              child: Row(
-                children: [
-                  // All off through the tutorial, cuts made or not, till its end.
-                  RoundBtn(LucideIcons.rotateCcw, label: tr('restart'), size: BtnSize.s, disabled: _cuts.isEmpty || _tutorialLocks, onTap: _reset),
-                  const SizedBox(width: 10),
-                  RoundBtn(LucideIcons.undo2, label: tr('undo'), size: BtnSize.s, disabled: _s.past.isEmpty || _tutorialLocks, onTap: _undo),
-                  const SizedBox(width: 10),
-                  RoundBtn(LucideIcons.redo2, label: tr('redo'), size: BtnSize.s, disabled: _s.future.isEmpty || _tutorialLocks, onTap: _redo),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    // At the tutorial's end it beckons, bouncing gently, an arrow
-                    // over it, till tapped.
-                    child: Stack(clipBehavior: Clip.none, alignment: Alignment.bottomCenter, children: [
-                      Beckon(
-                        on: _tutorialUnfold && _cuts.isNotEmpty,
-                        child: Btn(
-                          tr(_spiralOn ? 'done' : 'unfold'),
-                          // No icon: with three round buttons beside it, the word needs the room.
-                          size: BtnSize.l,
-                          block: true,
-                          disabled: _cuts.isEmpty || _tutorialLocks,
-                          onTap: _spiralOn ? _showTree : _unfold,
+                  // Testing: straight past the tutorial (see [tutorialSkip]), right
+                  // of the tool row.
+                  if (tutorialSkip && _tutorial)
+                    Positioned(
+                      right: screenPad,
+                      bottom: 12,
+                      // Only the room right of the palette button: a long
+                      // translation («Überspringen») shrinks instead of covering it.
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .22),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Btn(tr('debug_skip'), size: BtnSize.s, variant: Variant.orange, onTap: _skipTutorial),
                         ),
                       ),
-                      // Right of centre, clear of the paper button above.
-                      if (_tutorialUnfold && _cuts.isNotEmpty && !_tutorialPause)
-                        const Positioned(left: 0, right: 0, bottom: 72, child: Align(alignment: Alignment(.5, 1), child: IgnorePointer(child: TutorialArrow()))),
-                    ]),
-                  ),
+                    ),
+                  // Testing: the event's flake cut out perfectly (see [eventCheat]),
+                  // right of the tool row.
+                  if (eventCheat && _eventOn && !_spiralOn)
+                    Positioned(
+                      right: screenPad,
+                      bottom: 12,
+                      child: RoundBtn(LucideIcons.wandSparkles, label: tr('debug_cheat'), size: BtnSize.s, variant: Variant.orange, onTap: _cheatCut),
+                    ),
                 ],
               ),
             ),
-          ),
-        ],
-      ),
+            AbsorbPointer(
+              absorbing: _introRunning,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(24, 0, 24, pad.bottom + 14),
+                child: Row(
+                  children: [
+                    // All off through the tutorial, cuts made or not, till its end.
+                    RoundBtn(LucideIcons.rotateCcw, label: tr('restart'), size: BtnSize.s, disabled: _cuts.isEmpty || _tutorialLocks, onTap: _reset),
+                    const SizedBox(width: 10),
+                    RoundBtn(LucideIcons.undo2, label: tr('undo'), size: BtnSize.s, disabled: _s.past.isEmpty || _tutorialLocks, onTap: _undo),
+                    const SizedBox(width: 10),
+                    RoundBtn(LucideIcons.redo2, label: tr('redo'), size: BtnSize.s, disabled: _s.future.isEmpty || _tutorialLocks, onTap: _redo),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      // At the tutorial's end it beckons, bouncing gently, an arrow
+                      // over it, till tapped.
+                      child: Stack(clipBehavior: Clip.none, alignment: Alignment.bottomCenter, children: [
+                        Beckon(
+                          on: _tutorialUnfold && _cuts.isNotEmpty,
+                          child: Btn(
+                            tr(_spiralOn ? 'done' : 'unfold'),
+                            snow: true,
+                            // No icon: with three round buttons beside it, the word needs the room.
+                            size: BtnSize.l,
+                            block: true,
+                            disabled: _cuts.isEmpty || _tutorialLocks,
+                            onTap: _spiralOn ? _showTree : _unfold,
+                          ),
+                        ),
+                        // Right of centre, clear of the paper button above.
+                        if (_tutorialUnfold && _cuts.isNotEmpty && !_tutorialPause)
+                          const Positioned(left: 0, right: 0, bottom: 72, child: Align(alignment: Alignment(.5, 1), child: IgnorePointer(child: TutorialArrow()))),
+                      ]),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -1238,10 +1254,23 @@ const _seasonalEvent = 'christmas';
 /// paper colours, so the player can make it.
 typedef _EventFlake = ({String preset, int folds, PaperColor color, String pattern});
 
+/// Events whose panel, with no picture, shades from a top colour to a bottom
+/// one instead of the night blue, with their title's fade to go on it: the
+/// spiral tree's as the hills and title in its window (see [hillCrest]),
+/// repeating a flake's white to blue; and whether a round shade of the bottom
+/// colour lies under the flake, so a pale one shows on the pale top.
+const Map<String, (Color, Color, (Color, Color), bool)> _panelShades = {
+  'repeat': (Color(0xFFF4F9FF), Color(0xFF7FB8EE), (Color(0xFF3F9BEA), Color(0xFF1A4AA6)), true),
+  _spiralEvent: (hillCrest, hillFoot, treesTitleFade, false),
+};
+
 /// Events on offer, one at a time in the event panel, each showing its
-/// [flakes] in turn over its [title]: on the panel's night blue, or on its
-/// [image] across the whole panel. A [loud] title is heavier, purple outlined
-/// in white. Tapping the panel opens the event's window to pick a flake in
+/// [flakes] in turn over its [title]: on the panel's night blue, or its own
+/// shade (see [_panelShades]), or on its [image] across the whole panel. A
+/// [loud] title is heavier, outlined in white, purple unless its shade or
+/// art gives its own fade. Tapping the panel opens the event's window to
+/// pick a flake in.
+///
 /// An event with a [boss] is a duel (see [_DuelWindow]): each of its flakes
 /// cut takes a cone off the boss's flake, or, one drawn in steps (see
 /// [snowflakeStages]), cuts it a step further.
@@ -1250,7 +1279,8 @@ const List<_Event> _allEvents = [
     id: 'repeat',
     title: 'event_repeat',
     image: null,
-    loud: false,
+    // Lettered in blue, on its pale panel (see [_panelShades]).
+    loud: true,
     boss: null,
     art: null,
     flakes: [
@@ -1272,7 +1302,8 @@ const List<_Event> _allEvents = [
     id: _spiralEvent,
     title: 'event_spiral',
     image: null,
-    loud: false,
+    // Lettered as its window's title, green (see [_panelShades]).
+    loud: true,
     boss: null,
     art: null,
     flakes: [(preset: 'spiral_star', folds: 4, color: PaperColor.green, pattern: 'plain')],
@@ -1327,6 +1358,13 @@ const List<_Event> _allEvents = [
     ],
   ),
 ];
+
+/// How many of the Christmas duel's flakes [g] has still to cut: for its
+/// button on the home screen.
+int christmasFlakesLeft(GameState g) {
+  final duel = _allEvents.firstWhere((e) => e.id == 'christmas');
+  return duel.flakes.where((f) => !g.duelHits(duel.id).contains(f.preset)).length;
+}
 
 /// The spiral tree event's id (see [_allEvents]).
 const _spiralEvent = 'spiral';
@@ -1496,7 +1534,11 @@ class _EventPanelState extends State<_EventPanel> {
               // One picture, never turned for another.
               key: const ValueKey('spiral'),
               dimension: size,
-              child: FittedBox(child: SpiralTreeView(cuts: snowflakePresets[f.preset]!, folds: f.folds, color: f.color.rgb, size: size, animate: false, interactive: false)),
+              // A tenth bigger than a flake would be, filling the panel's top.
+              child: Transform.scale(
+                scale: 1.1,
+                child: FittedBox(child: SpiralTreeView(cuts: snowflakePresets[f.preset]!, folds: f.folds, color: f.color.rgb, size: size, animate: false, interactive: false)),
+              ),
             )
           : _ShadowedFlake(f, size: size, angle: 10 * math.pi / 180, key: ValueKey('${widget.index}/$_flake')),
     );
@@ -1505,6 +1547,9 @@ class _EventPanelState extends State<_EventPanel> {
     // and the title's drop taken, [_titleMargin] kept clear) for the title.
     final flakeSize = side * .66;
     final titleRoom = side - flakeSize - 6 - _titleDrop - 2 * _titleMargin;
+    // A title on two lines may reach up to the panel's middle, over the
+    // flake's foot, sitting on the panel's foot.
+    final wrapRoom = side / 2 - _titleMargin;
     return Semantics(
       label: tr(e.title),
       button: true,
@@ -1516,12 +1561,34 @@ class _EventPanelState extends State<_EventPanel> {
         child: Container(
           width: side,
           height: side,
-          decoration: BoxDecoration(color: C.night800, borderRadius: BorderRadius.circular(image != null ? 8 : 28)),
+          decoration: BoxDecoration(
+            color: C.night800,
+            gradient: switch (_panelShades[e.id]) {
+              (final top, final bottom, _, _)? => LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [top, bottom]),
+              null => null,
+            },
+            borderRadius: BorderRadius.circular(28),
+          ),
           clipBehavior: Clip.antiAlias,
           child: Stack(
             alignment: Alignment.center,
             children: [
               if (image != null) Positioned.fill(child: Image.asset(image, fit: BoxFit.cover)),
+              // The round shade under the flake, centred where the column
+              // below puts it.
+              if (_panelShades[e.id] case (_, final bottom, _, true))
+                Positioned(
+                  left: (side - flakeSize * 1.3) / 2,
+                  top: side / 2 - (6 + titleRoom + _titleDrop) / 2 - flakeSize * 1.3 / 2,
+                  width: flakeSize * 1.3,
+                  height: flakeSize * 1.3,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(colors: [bottom.withValues(alpha: .85), bottom.withValues(alpha: .45), bottom.withValues(alpha: 0)], stops: const [0, .5, 1]),
+                    ),
+                  ),
+                ),
               // The title runs under the arrows, so it gets nearly the whole width.
               // Raised by half the title's drop below, to centre what is drawn.
               Transform.translate(
@@ -1537,30 +1604,35 @@ class _EventPanelState extends State<_EventPanel> {
                     // the column, and the flake in it, sits the same in them all.
                     SizedBox(
                       height: titleRoom,
-                      // Should the smallest size still not fit, it runs on below rather
-                      // than being cut off.
-                      child: OverflowBox(
-                        alignment: Alignment.topCenter,
-                        maxHeight: double.infinity,
-                        // Set a little lower than its place in the column, the flake left where it is.
-                        child: Transform.translate(
-                          offset: const Offset(0, _titleDrop),
-                          child: LayoutBuilder(
-                            builder: (ctx, c) {
-                              // On one line as big as the panel's width and the room under
-                              // the flake allow, if that is no smaller than its usual size;
-                              // else wrapping between words as usual, made smaller if the
-                              // longest word would not fit on a line (never broken inside a
-                              // word), or if two lines would not fit in the room.
-                              // Over the style around it, as [EventTitle] draws it, so
-                              // what it doesn't set (letter spacing) is measured too.
-                              final style = DefaultTextStyle.of(ctx).style.merge(eventTitleStyle(e.loud)), scaler = MediaQuery.textScalerOf(ctx);
-                              final line = _lineFit(tr(e.title), style, c.maxWidth, titleRoom, scaler);
-                              final size = line >= style.fontSize! ? line : math.min(_wordsFit(tr(e.title), style, c.maxWidth, scaler), _twoLinesFit(style, titleRoom, scaler));
-                              return EventTitle(tr(e.title), loud: e.loud, size: size, ink: e.art?.ink ?? EventTitle.defaultInk, fade: e.art?.inkFade);
-                            },
-                          ),
-                        ),
+                      child: LayoutBuilder(
+                        builder: (ctx, c) {
+                          // On one line as big as the panel's width and the room under
+                          // the flake allow, if that is no smaller than its usual size;
+                          // else wrapping between words, up to [_wrapGrow] times its
+                          // usual size, made smaller if the longest word would not fit
+                          // on a line (never broken inside a word), or if two lines
+                          // would not fit between the panel's middle and its foot.
+                          // Over the style around it, as [EventTitle] draws it, so
+                          // what it doesn't set (letter spacing) is measured too.
+                          final style = DefaultTextStyle.of(ctx).style.merge(eventTitleStyle(e.loud)), scaler = MediaQuery.textScalerOf(ctx);
+                          final line = _lineFit(tr(e.title), style, c.maxWidth, titleRoom, scaler);
+                          final wraps = line < style.fontSize!;
+                          final big = style.copyWith(fontSize: style.fontSize! * _wrapGrow);
+                          final size = wraps ? math.min(_wordsFit(tr(e.title), big, c.maxWidth, scaler), _twoLinesFit(big, wrapRoom, scaler)) : line;
+                          // One line at the top of its room under the flake; two
+                          // sitting on its foot, reaching up over the flake. Should
+                          // the smallest size still not fit, it runs on past the
+                          // room rather than being cut off.
+                          return OverflowBox(
+                            alignment: wraps ? Alignment.bottomCenter : Alignment.topCenter,
+                            maxHeight: double.infinity,
+                            // Set a little lower than its place in the column, the flake left where it is.
+                            child: Transform.translate(
+                              offset: const Offset(0, _titleDrop),
+                              child: EventTitle(tr(e.title), loud: e.loud, size: size, ink: e.art?.ink ?? EventTitle.defaultInk, fade: _panelShades[e.id]?.$3 ?? e.art?.inkFade),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -1582,6 +1654,10 @@ class _EventPanelState extends State<_EventPanel> {
 /// In an event panel, how far the title is set below its place under the
 /// flake, and the room kept clear between it and the panel's edge.
 const _titleDrop = 4.0, _titleMargin = 3.0;
+
+/// How much bigger than its usual size an event's title on two lines may be,
+/// room allowing.
+const _wrapGrow = 1.3;
 
 /// The font size, at most [style]'s, at which two lines of it, as the
 /// system's text [scaler] enlarges them, are no taller than [height].
@@ -2787,12 +2863,13 @@ class _SpiralTreeScreenState extends State<_SpiralTreeScreen> {
     return SkyBackground(
       child: SafeArea(
         child: Stack(children: [
-          // The tree in the room left over the panel.
+          // The tree over the panel: sized for the room above it (its size
+          // below), but centred a little lower, nearer the panel.
           Positioned(
             left: 0,
             right: 0,
             top: 0,
-            bottom: 230,
+            bottom: 190,
             child: Center(
               child: SpiralTreeView(
                 cuts: widget.tree.cuts,
@@ -2801,6 +2878,24 @@ class _SpiralTreeScreenState extends State<_SpiralTreeScreen> {
                 pattern: widget.paper.pattern,
                 size: math.min(size.width * .72, (size.height - 230) * .45),
                 topper: widget.topper,
+              ),
+            ),
+          ),
+          // Share, at the right of a top bar laid out empty, as on the reveal
+          // screen.
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: TopBar(
+              left: const SizedBox(width: 44),
+              title: '',
+              right: Builder(
+                builder: (ctx) => BarBtn(
+                  LucideIcons.share2,
+                  label: tr('share'),
+                  onTap: () => shareTree(ctx, cuts: widget.tree.cuts, folds: widget.tree.folds, color: widget.paper.color, pattern: widget.paper.pattern, topper: widget.topper),
+                ),
               ),
             ),
           ),
@@ -2836,7 +2931,6 @@ class _SpiralTreeScreenState extends State<_SpiralTreeScreen> {
                     ]),
                   ],
                   // No words: the tree says it.
-                  child: const SizedBox.shrink(),
                 ),
               ),
             ),

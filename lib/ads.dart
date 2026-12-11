@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:unity_levelplay_mediation/unity_levelplay_mediation.dart';
@@ -37,8 +38,8 @@ const _iosKeys = AdKeys(appKey: '', rewarded: '', interstitial: '', banner: '');
 
 /// ironSource ads: rewarded video, interstitials between screens and a banner.
 ///
-/// Nothing is shown until [init] has succeeded; with the keys left empty the
-/// game runs as before, without ads.
+/// Nothing is shown until [init] has succeeded; with the keys left empty, or
+/// in a debug build, the game runs as before, without ads.
 class Ads with LevelPlayInitListener {
   Ads._();
   static final instance = Ads._();
@@ -62,7 +63,7 @@ class Ads with LevelPlayInitListener {
   ValueGetter<bool> noInterstitials = () => false;
 
   Future<void> init() async {
-    if (!(Platform.isAndroid || Platform.isIOS) || !keys.isSet) return;
+    if (kDebugMode || !(Platform.isAndroid || Platform.isIOS) || !keys.isSet) return;
     try {
       final request = LevelPlayInitRequest.builder(keys.appKey).build();
       await LevelPlay.init(initRequest: request, initListener: this);

@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../l10n.dart';
+import '../season.dart';
 import '../theme/tokens.dart';
 
 // ---- Buttons -------------------------------------------------------------
@@ -129,10 +130,15 @@ class Btn extends StatelessWidget {
     this.disabled = false,
     this.fontSize,
     this.padX,
+    this.snow = false,
     this.onTap,
   });
 
   final String label;
+
+  /// Whether snow lies on its top corners in winter (see [season]): for the
+  /// few buttons the eye goes to first.
+  final bool snow;
 
   /// Overrides of [size]'s label size and side padding, for a one-off button.
   final double? fontSize, padX;
@@ -170,7 +176,6 @@ class Btn extends StatelessWidget {
             curve: Motion.out,
             height: s.h,
             width: block ? double.infinity : null,
-            padding: EdgeInsets.symmetric(horizontal: padX ?? s.px),
             transform: Matrix4.translationValues(0, pressed ? s.lip - 2 : 0, 0),
             decoration: BoxDecoration(
               color: disabled ? C.snow200 : v.bg,
@@ -179,29 +184,47 @@ class Btn extends StatelessWidget {
                   ? null
                   : [BoxShadow(color: disabled ? C.snow300 : v.lip, offset: Offset(0, lipH))],
             ),
-            child: Row(
-              mainAxisSize: block ? MainAxisSize.max : MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
+            // In winter, snow lies on its top corners (see [snow]), moving with it.
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
               children: [
-                if (icon != null) ...[Icon(icon, size: s.icon, color: disabled ? fg : iconColor ?? fg), const SizedBox(width: 10)],
-                Flexible(
-                  // A label too long for the button shrinks rather than spilling off-centre.
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: display(fontSize ?? s.fs, color: fg).copyWith(
-                        letterSpacing: (fontSize ?? s.fs) * 0.01,
-                        shadows: v.shadowText && !disabled
-                            ? const [Shadow(color: Color(0x2E000000), offset: Offset(0, 2))]
-                            : null,
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: padX ?? s.px),
+                  child: Row(
+                    mainAxisSize: block ? MainAxisSize.max : MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (icon != null) ...[Icon(icon, size: s.icon, color: disabled ? fg : iconColor ?? fg), const SizedBox(width: 10)],
+                      Flexible(
+                        // A label too long for the button shrinks rather than spilling off-centre.
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: display(fontSize ?? s.fs, color: fg).copyWith(
+                              letterSpacing: (fontSize ?? s.fs) * 0.01,
+                              shadows: v.shadowText && !disabled
+                                  ? const [Shadow(color: Color(0x2E000000), offset: Offset(0, 2))]
+                                  : null,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      if (iconRight != null) ...[const SizedBox(width: 10), Icon(iconRight, size: s.icon, color: fg)],
+                    ],
                   ),
                 ),
-                if (iconRight != null) ...[const SizedBox(width: 10), Icon(iconRight, size: s.icon, color: fg)],
+                if (snow && season == Season.winter)
+                  Positioned(
+                    left: -SnowCapPainter.out,
+                    right: -SnowCapPainter.out,
+                    top: -SnowCapPainter.out,
+                    height: SnowCapPainter.out + s.h * .6,
+                    child: IgnorePointer(child: CustomPaint(painter: SnowCapPainter(s.r, label.hashCode))),
+                  ),
               ],
             ),
           ),
@@ -210,6 +233,110 @@ class Btn extends StatelessWidget {
     ),
     );
   }
+}
+
+/// A soft shadow a button casts, under its lip: light, to lift it off a
+/// busy picture behind (the home screen's event buttons). First in its box
+/// shadows, so the lip lies over it.
+const btnDrop = BoxShadow(color: ui.Color.fromARGB(124, 16, 26, 63), offset: Offset(0, 8), blurRadius: 12);
+
+/// Snow lying on a button's two top corners (rounded by [radius]): a cap on
+/// each, heaped over the corner's upper part and along the top, thinning out
+/// towards the middle, and hanging over the edge in lumps; its own way for
+/// each [seed]. Painted from [out] outside the button's
+/// left, right and top edges.
+class SnowCapPainter extends CustomPainter {
+  SnowCapPainter(this.radius, this.seed);
+  final double radius;
+  final int seed;
+
+  /// How far the snow may reach out of the button.
+  static const out = 10.0;
+
+  /// How high the snow heaps, as a part of its full height; and how far from
+  /// each end its rounding runs.
+  static const _height = .9, _end = 7.0;
+
+  /// How far down the snow is set, sunk into the button's top.
+  static const _sink = 3.0;
+
+  /// The snow and its shaded underside.
+  static const _snow = Color(0xFFF7FAFF), _shade = Color(0xFFC3D3EE);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width - 2 * out;
+    final r = math.min(radius, w / 2);
+    final rnd = math.Random(seed);
+    canvas.translate(out, out + _sink);
+    _cap(canvas, r, w, rnd, false);
+    _cap(canvas, r, w, rnd, true);
+  }
+
+  /// The cap on the left corner, or on the right one ([right], mirrored).
+  void _cap(Canvas canvas, double r, double w, math.Random rnd, bool right) {
+    final p1 = rnd.nextDouble() * 2 * math.pi, p2 = rnd.nextDouble() * 2 * math.pi, p3 = rnd.nextDouble() * 2 * math.pi;
+    // Round the corner and along the top: points on the edge, each with the
+    // way out from it. Only the corner's upper part (its lower [start] left
+    // bare), so it hangs not far down the side.
+    const start = .3;
+    final arc = r * math.pi / 2 * (1 - start), top = w * (.16 + .06 * rnd.nextDouble());
+    final total = arc + top;
+    final edge = <(Offset, Offset)>[];
+    for (var u = 0.0; u <= total; u += 1.5) {
+      if (u < arc) {
+        final a = math.pi * (1 + start / 2) + u / r;
+        final n = Offset(math.cos(a), math.sin(a));
+        edge.add((Offset(r, r) + n * r, n));
+      } else {
+        edge.add((Offset(r + u - arc, 0), const Offset(0, -1)));
+      }
+    }
+    // Thickest over the corner, a little thinner along the top, and rounded
+    // off at both ends: over about its own thickness, as a quarter circle.
+    double thick(double u) => 1 - .35 * ((u - arc) / top).clamp(0.0, 1.0);
+    double rounded(double u) {
+      final t = (math.min(u, total - u) / _end).clamp(0.0, 1.0);
+      return math.sqrt(1 - (1 - t) * (1 - t));
+    }
+
+    double taper(double u) => _height * thick(u) * rounded(u);
+    double up(double u) => (8 + 1.5 * math.sin(u * .11 + p1) + 1 * math.sin(u * .29 + p2)) * taper(u);
+    double down(double u) {
+      final lumps = .5 + .5 * math.sin(u * .19 + p3);
+      final drip = math.pow(math.max(0, math.sin(u * .07 + p1 * 2)), 8).toDouble();
+      return (2.5 + 3 * lumps * lumps + 4 * drip) * taper(u);
+    }
+
+    Offset at(Offset p) => right ? Offset(w - p.dx, p.dy) : p;
+    final path = Path();
+    for (var i = 0; i < edge.length; i++) {
+      final (p, n) = edge[i];
+      final q = at(p + n * up(i * 1.5));
+      i == 0 ? path.moveTo(q.dx, q.dy) : path.lineTo(q.dx, q.dy);
+    }
+    for (var i = edge.length - 1; i >= 0; i--) {
+      final (p, n) = edge[i];
+      final q = at(p - n * down(i * 1.5));
+      path.lineTo(q.dx, q.dy);
+    }
+    path.close();
+    // The shade under it, then the snow, lit from above, edged so it shows
+    // on a pale ground too.
+    canvas.drawPath(path.shift(const Offset(0, 2)), Paint()..color = _shade);
+    canvas.drawPath(path, Paint()..color = _snow);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..strokeJoin = StrokeJoin.round
+        ..color = _shade,
+    );
+  }
+
+  @override
+  bool shouldRepaint(SnowCapPainter old) => old.radius != radius || old.seed != seed;
 }
 
 /// The small round buttons in the screens' top corners (back, share,
@@ -364,10 +491,13 @@ class _ConePainter extends CustomPainter {
 
 /// Pale ice card (the cut board's table colour) with an ice title ribbon and a berry close button.
 class DsDialog extends StatelessWidget {
-  const DsDialog({super.key, this.title, required this.child, this.actions = const [], this.onClose, this.scrolls = true});
+  const DsDialog({super.key, this.title, this.child, this.actions = const [], this.onClose, this.scrolls = true});
 
   final String? title;
-  final Widget child;
+
+  /// What it says, above the actions. None, and the actions come right under
+  /// the title, without the gap that parts them from it.
+  final Widget? child;
   final List<Widget> actions;
   final VoidCallback? onClose;
 
@@ -405,17 +535,18 @@ class DsDialog extends StatelessWidget {
                   // Given the room the actions leave below, which stay in view:
                   // the child scrolling in it as a whole if the screen is too
                   // short, or, if not [scrolls], scrolling what it will itself.
-                  Flexible(
-                    child: DefaultTextStyle(
-                      style: body(17, height: 1.4),
-                      textAlign: TextAlign.center,
-                      child: scrolls
-                          ? SingleChildScrollView(padding: const EdgeInsets.symmetric(horizontal: 8), child: child)
-                          : Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: child),
+                  if (child case final child?)
+                    Flexible(
+                      child: DefaultTextStyle(
+                        style: body(17, height: 1.4),
+                        textAlign: TextAlign.center,
+                        child: scrolls
+                            ? SingleChildScrollView(padding: const EdgeInsets.symmetric(horizontal: 8), child: child)
+                            : Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: child),
+                      ),
                     ),
-                  ),
                   if (actions.isNotEmpty) ...[
-                    const SizedBox(height: 20),
+                    if (child != null) const SizedBox(height: 20),
                     for (var i = 0; i < actions.length; i++) ...[
                       if (i > 0) const SizedBox(height: 8),
                       Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: actions[i]),

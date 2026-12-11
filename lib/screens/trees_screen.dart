@@ -13,10 +13,14 @@ import '../widgets/snowfall.dart';
 import '../widgets/tree_toppers.dart';
 
 /// The colour the hills shade down to, and the trees' shadows on them.
-const _hillFoot = Color(0xFF9AA6C4);
+const hillFoot = Color(0xFF9AA6C4);
+
+/// The hills' warm crests, shading down to [hillFoot]; the spiral tree
+/// event's panel shades the same way (see the cut screen's).
+const hillCrest = Color(0xFFFFDFD1);
 
 /// The title's size, and its green, running down it.
-const _titleSize = 30.0, _titleFade = (Color(0xFFB6F2A8), Color(0xFF1E8C3A));
+const _titleSize = 30.0, treesTitleFade = (Color(0xFFB6F2A8), Color(0xFF1E8C3A));
 
 /// A tree on a hill, as a share of the window's width across its base.
 const _treeShare = .3;
@@ -47,7 +51,7 @@ class TreesScreen extends StatelessWidget {
               title: tr('event_spiral'),
               // Lettered as the advent calendar's title, but in green; a
               // long one made smaller to fit on one line.
-              heading: FittedBox(fit: BoxFit.scaleDown, child: EventTitle(tr('event_spiral'), loud: true, size: _titleSize, fade: _titleFade)),
+              heading: FittedBox(fit: BoxFit.scaleDown, child: EventTitle(tr('event_spiral'), loud: true, size: _titleSize, fade: treesTitleFade)),
               // Testing: the event afresh (see [GameState.resetTrees]), as
               // for the duels (see [duelReset]).
               right: duelReset ? BarBtn(LucideIcons.rotateCcw, label: tr('debug_reset'), onTap: game.resetTrees) : const SizedBox(width: 44),
@@ -118,7 +122,7 @@ class TreesScreen extends StatelessWidget {
               animate: false,
               interactive: false,
               topper: topper,
-              shadow: _hillFoot,
+              shadow: hillFoot,
             ),
           ),
         ),
@@ -313,7 +317,7 @@ class _OutlinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawPath(path, Paint()..color = _hillFoot.withValues(alpha: .25));
+    canvas.drawPath(path, Paint()..color = hillFoot.withValues(alpha: .25));
     // The dashes and the plus in white, each edged in the hills' shade.
     final mid = base + Offset(0, -s * _plusAt);
     final plus = Path()
@@ -321,7 +325,7 @@ class _OutlinePainter extends CustomPainter {
       ..lineTo(mid.dx + _plusArm, mid.dy)
       ..moveTo(mid.dx, mid.dy - _plusArm)
       ..lineTo(mid.dx, mid.dy + _plusArm);
-    for (final (width, colour) in const [(7.0, _hillFoot), (3.5, Color(0xFFFFFFFF))]) {
+    for (final (width, colour) in const [(7.0, hillFoot), (3.5, Color(0xFFFFFFFF))]) {
       final pen = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = width
@@ -412,7 +416,7 @@ class _SnowState extends State<_Snow> with SingleTickerProviderStateMixin {
 }
 
 /// The hills the trees stand on, back to front, each over the one behind:
-/// warm at the crest (see [_crest]), shading down the slope to [_hillFoot].
+/// warm at the crest (see [hillCrest]), shading down the slope to [hillFoot].
 class _HillsPainter extends CustomPainter {
   // Each: its top edge from the right side to the left (a start and a curve,
   // as shares of the area, across measured from the right), the hill filled
@@ -424,8 +428,6 @@ class _HillsPainter extends CustomPainter {
     (Offset(0, .58), Offset(.4, .62), Offset(.7, .74), Offset(1, .80)),
     (Offset(0, .96), Offset(.4, .86), Offset(.7, .84), Offset(1, .90)),
   ];
-
-  static const _crest = Color(0xFFFFDFD1), _foot = _hillFoot;
 
   /// How far below the area each hill is filled: past the screen's foot,
   /// under the system bar.
@@ -449,7 +451,7 @@ class _HillsPainter extends CustomPainter {
       canvas.drawPath(
         p,
         Paint()
-          ..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: const [_crest, _foot]).createShader(Rect.fromLTRB(0, top, size.width, top + size.height * .35)),
+          ..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: const [hillCrest, hillFoot]).createShader(Rect.fromLTRB(0, top, size.width, top + size.height * .35)),
       );
     }
   }

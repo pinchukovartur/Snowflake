@@ -44,7 +44,7 @@ class ShopButton extends StatelessWidget {
                 color: C.berry600,
                 borderRadius: BorderRadius.circular(R.m),
                 border: Border.all(color: C.sun500, width: 4),
-                boxShadow: const [BoxShadow(color: C.berry800, offset: Offset(0, 5))],
+                boxShadow: const [btnDrop, BoxShadow(color: C.berry800, offset: Offset(0, 5))],
               ),
               child: const Icon(LucideIcons.shoppingBag, size: 30, color: C.sun300),
             ),

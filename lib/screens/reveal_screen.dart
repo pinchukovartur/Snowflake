@@ -172,7 +172,7 @@ class _RevealScreenState extends State<RevealScreen> with TickerProviderStateMix
                   child: DsDialog(
                     title: tr('great'),
                     actions: [
-                      Btn(tr('done'), block: true, disabled: widget.tutorial, onTap: widget.onDone),
+                      Btn(tr('done'), block: true, snow: true, disabled: widget.tutorial, onTap: widget.onDone),
                       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Btn(tr('back'), variant: Variant.light, disabled: widget.tutorial, onTap: widget.onBack),
                         const SizedBox(width: 10),
