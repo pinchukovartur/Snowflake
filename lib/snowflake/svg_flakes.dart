@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
@@ -5,10 +6,6 @@ import 'dart:ui';
 import 'package:flutter/services.dart';
 
 import 'geometry.dart';
-
-/// Where flakes drawn on a wedge template (tools/flake_templates) go: each
-/// `name.svg` there becomes the preset `name`.
-const _folder = 'assets/flakes/';
 
 /// The templates' wedge: its point (the flake's centre) and its radius, in
 /// SVG units; and its fill, by which it is known (exports may lose the
@@ -25,38 +22,42 @@ Future<void> loadPaperTextures() async {
   }
 }
 
-/// A drawing named for a flake and ending in this is no flake of its own:
-/// what is drawn in it is where that flake's paper stays white (see
-/// [whiteParts]).
-const _whiteSuffix = '_fixedColors';
-
-/// Adds every flake in [_folder] to [snowflakePresets], and to
-/// [snowflakeStages] those drawn in numbered steps; and their white parts
-/// (see [_whiteSuffix]) to the whole flake, those cut in steps turning white
-/// in a step of their own after the last cut.
+/// Generated with flutter test tools/bake_flakes.dart. No polygon clipping
+/// during startup. Each entry stores its preset followed by numbered stages.
 Future<void> loadSvgFlakes() async {
-  final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-  final whites = <String, String>{};
-  for (final asset in manifest.listAssets()) {
-    if (!asset.startsWith(_folder) || !asset.endsWith('.svg')) continue;
-    final name = asset.substring(_folder.length, asset.length - 4);
-    final svg = await rootBundle.loadString(asset);
-    if (name.endsWith(_whiteSuffix)) {
-      whites[name.substring(0, name.length - _whiteSuffix.length)] = svg;
-      continue;
-    }
-    snowflakePresets[name] = flakeFromSvg(svg);
-    final stages = flakeStagesFromSvg(svg);
-    if (stages.isNotEmpty) snowflakeStages[name] = stages;
+  final data = await rootBundle.load('assets/flakes.bin');
+  var pos = 0;
+  int count() {
+    final n = data.getUint32(pos, Endian.little);
+    pos += 4;
+    return n;
   }
-  for (final MapEntry(key: name, value: svg) in whites.entries) {
-    final white = whitePartsFromSvg(svg), preset = snowflakePresets[name], stages = snowflakeStages[name];
-    if (preset != null) whiteParts[preset] = white;
-    if (stages != null) {
-      final whitened = [...stages.last];
-      whiteParts[whitened] = white;
-      snowflakeStages[name] = [...stages, whitened];
+
+  double coordinate() {
+    final value = data.getFloat32(pos, Endian.little);
+    pos += 4;
+    return value;
+  }
+
+  List<Cut> readCuts() => List.generate(count(), (_) =>
+      List.generate(count(), (_) => Offset(coordinate(), coordinate())));
+
+  while (pos < data.lengthInBytes) {
+    final length = count();
+    final name = utf8.decode(data.buffer.asUint8List(data.offsetInBytes + pos, length));
+    pos += length;
+    final preset = snowflakePresets[name] = readCuts();
+    final stages = List.generate(count(), (_) => readCuts());
+    if (count() != 0) {
+      final svg = await rootBundle.loadString('assets/flakes/${name}_fixedColors.svg');
+      final white = whitePartsFromSvg(svg);
+      whiteParts[preset] = white;
+      if (stages.isNotEmpty) {
+        stages.add([...stages.last]);
+        whiteParts[stages.last] = white;
+      }
     }
+    if (stages.isNotEmpty) snowflakeStages[name] = stages;
   }
 }
 

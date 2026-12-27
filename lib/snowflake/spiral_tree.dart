@@ -57,23 +57,48 @@ double spiralRadius(int k) => 1 - (1 - spiralTopRadius) * k / (spiralLayers - 1)
 /// How far out from the middle any paper is left of the wedge after [cuts]
 /// (with the pieces fallen), in wedge units: 1 if the rim is still there.
 double spiralPaperReach(List<Cut> cuts, int folds) {
-  // Path operations in big numbers, for their precision.
-  const k = 1000.0;
+  // Only the lighting needs this estimate. Sweep from the rim inward on
+  // evenly spaced rays, tracking non-zero winding separately for each cut.
+  // Unlike polygon subtraction this never builds intermediate contours.
+  const samples = 128;
   final half = wedgeHalfAngle(folds);
-  var paper = Path()
-    ..moveTo(0, 0)
-    ..arcTo(Rect.fromCircle(center: Offset.zero, radius: k), -math.pi / 2 - half, 2 * half, false)
-    ..close();
-  for (final c in cuts) {
-    if (c.length >= 3) paper = Path.combine(PathOperation.difference, paper, cutPath(c, k));
-  }
-  var reach = 0.0;
-  for (final m in paper.computeMetrics()) {
-    for (var d = 0.0; d <= m.length; d += 4) {
-      reach = math.max(reach, m.getTangentForOffset(d)!.position.distance);
+  final crossings = <(double, int, int)>[];
+  final winding = List.filled(cuts.length, 0);
+  var reach = .05;
+  for (var ray = 0; ray < samples; ray++) {
+    final angle = half * (2 * (ray + .5) / samples - 1);
+    final x = math.sin(angle), y = -math.cos(angle);
+    crossings.clear();
+    for (var i = 0; i < cuts.length; i++) {
+      final cut = cuts[i];
+      if (cut.length < 3) continue;
+      var a = cut.last;
+      var side = a.dx * y - a.dy * x;
+      for (final b in cut) {
+        final next = b.dx * y - b.dy * x;
+        if ((side > 0) != (next > 0)) {
+          final radius = (a.dx * b.dy - a.dy * b.dx) / (side - next);
+          if (radius > reach) crossings.add((radius, i, side > 0 ? 1 : -1));
+        }
+        a = b;
+        side = next;
+      }
     }
+    crossings.sort((a, b) => b.$1.compareTo(a.$1));
+    winding.fillRange(0, winding.length, 0);
+    var covering = 0;
+    var outer = 1.0;
+    for (final (radius, index, delta) in crossings) {
+      if (radius < outer && covering == 0) break;
+      if (winding[index] == 0) covering++;
+      winding[index] += delta;
+      if (winding[index] == 0) covering--;
+      outer = math.min(outer, radius);
+    }
+    if (covering == 0) reach = outer;
+    if (reach == 1) return 1;
   }
-  return (reach / k).clamp(.05, 1.0);
+  return reach;
 }
 
 /// The tree's shadow colour for paper [c]: the colour times itself, so
